@@ -5,9 +5,7 @@ import NavBar from './components/NavBar.jsx';
 // home page fetches it once idle, and a click towards it fetches it at once, while the old page
 // fades out.
 const loadQuests = () => import('./components/Quests.jsx');
-const loadGallery = () => import('./components/Gallery.jsx');
 const Quests = lazy(loadQuests);
-const Gallery = lazy(loadGallery);
 const PAGE_LOADERS = { '/quests': loadQuests };
 import Self from './components/Self.jsx';
 import Contact from './components/Contact.jsx';
@@ -41,9 +39,12 @@ import { usePersistentAnalytics } from './persistentAnalytics.js';
 // new page in. One persistent <main> carries the fade, so a page never appears before its fade-in
 // starts or blinks as it ends (mounting a fresh animated element per page did both).
 const PAGE_FADE_MS = 350;
-// Paths that only redirect: there's no page to fade out.
-const REDIRECTS = ['/', '/gallery'];
-const isRedirect = (path) => REDIRECTS.includes(path) || path.startsWith(PERFORMANCE_PATH);
+// Only these paths render pages. Redirect-only and unknown paths have no page to fade out.
+const PAGE_PATHS = new Set([
+  '/self', '/quests', '/contact', '/analytics', '/lab/experience',
+  '/lab/shaders', '/lab/kitsune', '/avalon',
+]);
+const isRedirect = (path) => !PAGE_PATHS.has(path);
 
 // /lab/performance/<page>: the page, with the frame meter on for the tab (frameStats.js).
 function PerformanceView() {
@@ -137,7 +138,7 @@ function FadeRoutes() {
         <Route path={`${PERFORMANCE_PATH}/*`} element={<PerformanceView />} />
         <Route path="/avalon" element={<Suspense fallback={<PageLoading><div style={{ minHeight: '100vh', background: '#060f21' }} /></PageLoading>}><Avalon /></Suspense>} />
 
-        <Route path="*" element={<Suspense fallback={<PageLoading />}><Gallery /></Suspense>} />
+        <Route path="*" element={<Navigate to="/self" replace />} />
       </Routes>
     </main>
     </div>
