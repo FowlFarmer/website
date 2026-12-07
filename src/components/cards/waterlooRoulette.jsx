@@ -1,15 +1,39 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import QuestTag from '../experience/QuestIcons.jsx';
 
-// Live stats from waterloo.careers, checked September 29, 2026.
-const STATS = [
-  ['1,522', 'players'],
-  ['4,888', 'runs completed'],
-  ['726', 'hours played'],
-  ['19,736', 'co-op jobs landed'],
+// Shown until /api/waterloo answers (or if it can't): the totals as of September 29, 2026.
+const SNAPSHOT = { players: 1522, runs: 4888, hoursPlayed: 726, coopJobs: 19736 };
+
+const LABELS = [
+  ['players', 'players'],
+  ['runs', 'runs completed'],
+  ['hoursPlayed', 'hours played'],
+  ['coopJobs', 'co-op jobs landed'],
 ];
 
+// Live totals from the game's own Redis, via api/waterloo.py.
+function useRouletteStats() {
+  const [stats, setStats] = useState(SNAPSHOT);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/waterloo', { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((live) => {
+        if (!live) return;
+        // Keep the snapshot for any number that's missing, and never show one lower than it.
+        setStats((current) => Object.fromEntries(Object.keys(current).map((key) => [
+          key,
+          Number.isFinite(live[key]) ? Math.max(live[key], SNAPSHOT[key]) : current[key],
+        ])));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  return stats;
+}
+
 export default function WaterlooRouletteCard() {
+  const stats = useRouletteStats();
   return (
     <div
       className="glass-effect"
@@ -76,9 +100,9 @@ export default function WaterlooRouletteCard() {
             </span>
           </a>
           <dl className="roulette-stats">
-            {STATS.map(([value, label]) => (
-              <div key={label}>
-                <dt>{value}</dt>
+            {LABELS.map(([key, label]) => (
+              <div key={key}>
+                <dt>{stats[key].toLocaleString('en-US')}</dt>
                 <dd>{label}</dd>
               </div>
             ))}
