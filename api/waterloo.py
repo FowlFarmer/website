@@ -6,7 +6,7 @@
 # Env (set on this Vercel project by connecting the game's Upstash store to it):
 #   KV_REST_API_URL + KV_REST_API_READ_ONLY_TOKEN (preferred) or KV_REST_API_TOKEN.
 #   WATERLOO_REDIS_REST_URL / WATERLOO_REDIS_REST_TOKEN override both if set.
-import os, json, time, urllib.request
+import os, json, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler
 
 PREFIX = "isekai-waterloo:leaderboard:v1"
@@ -21,27 +21,51 @@ def log(msg, **kv):
 
 
 def _config():
+    """(url, tokens): the read-only token first, then the full one as a fallback."""
     env = os.environ.get
     url = env("WATERLOO_REDIS_REST_URL") or env("KV_REST_API_URL") or env("UPSTASH_REDIS_REST_URL")
-    token = (env("WATERLOO_REDIS_REST_TOKEN") or env("KV_REST_API_READ_ONLY_TOKEN")
-             or env("KV_REST_API_TOKEN") or env("UPSTASH_REDIS_REST_TOKEN"))
-    return (url.rstrip("/"), token) if url and token else None
+    tokens = [t for t in (env("WATERLOO_REDIS_REST_TOKEN"), env("KV_REST_API_READ_ONLY_TOKEN"),
+                          env("KV_REST_API_TOKEN"), env("UPSTASH_REDIS_REST_TOKEN")) if t]
+    tokens = list(dict.fromkeys(tokens))
+    return (url.rstrip("/"), tokens) if url and tokens else None
 
 
-def _pipeline(commands):
-    url, token = _config()
+def _post(url, token, commands):
     req = urllib.request.Request(
         f"{url}/pipeline",
         data=json.dumps(commands).encode(),
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": "tzhu-website/1.0",
+        },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=5) as res:
-        results = json.loads(res.read())
+    try:
+        with urllib.request.urlopen(req, timeout=5) as res:
+            results = json.loads(res.read())
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace")[:200]
+        raise RuntimeError(f"http {e.code}: {body}")
+    if not isinstance(results, list):
+        raise RuntimeError(f"unexpected response: {str(results)[:200]}")
     for item in results:
         if item.get("error"):
             raise RuntimeError(item["error"])
     return [item.get("result") for item in results]
+
+
+def _pipeline(commands):
+    """Runs the commands with each token in turn (a read-only token may refuse some)."""
+    url, tokens = _config()
+    errors = []
+    for token in tokens:
+        try:
+            return _post(url, token, commands)
+        except Exception as e:
+            errors.append(str(e))
+            log("redis.try.failed", err=str(e))
+    raise RuntimeError(" | ".join(errors))
 
 
 def _num(value, default=0):
@@ -86,4 +110,4 @@ class handler(BaseHTTPRequestHandler):
             return self._send(200, stats(), CACHE)
         except Exception as e:
             log("redis.error", err=str(e))
-            return self._send(503, {"error": "unavailable"}, "no-store")
+            return self._send(503, {"error": "unavailable", "detail": str(e)[:400]}, "no-store")
