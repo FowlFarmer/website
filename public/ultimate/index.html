@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ultimate Tic-Tac-Toe</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { --bg:#14161a; --fg:#e8e8ea; --dim:#8a8f98; --line:#3a3f48; --x:#ff6b6b; --o:#4ecdc4; --hl:rgba(255,214,102,.18); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:12px; }
+  #status { font-size:1.25rem; font-weight:600; min-height:1.6em; display:flex; align-items:center; gap:.5em; }
+  .x { color:var(--x); } .o { color:var(--o); }
+  #board { --s:min(92vw, 78vh, 640px); width:var(--s); height:var(--s); display:grid; grid-template-columns:repeat(3,1fr); gap:calc(var(--s)*.025); }
+  .sub { position:relative; display:grid; grid-template-columns:repeat(3,1fr); gap:2px; background:var(--line); border-radius:6px; padding:2px; transition:background .15s, box-shadow .15s; }
+  .sub.active { background:#c9a227; box-shadow:0 0 0 2px #c9a227, 0 0 14px rgba(201,162,39,.5); }
+  .cell { background:var(--bg); border:0; border-radius:3px; color:inherit; font:700 calc(var(--s)*.07)/1 system-ui,sans-serif; padding:0; cursor:default; display:flex; align-items:center; justify-content:center; }
+  .sub.active .cell:not(.filled) { cursor:pointer; background:#1d2026; }
+  .sub.active .cell:not(.filled):hover { background:#2a2e36; }
+  .cell.last { background:var(--hl) !important; }
+  .sub.done .cell { opacity:.28; }
+  .sub .badge { position:absolute; inset:0; display:none; align-items:center; justify-content:center; font:800 calc(var(--s)*.26)/1 system-ui,sans-serif; pointer-events:none; background:rgba(20,22,26,.55); border-radius:6px; }
+  .sub.done .badge { display:flex; }
+  .sub.won-line { }
+  #controls button { background:#262a31; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:.6em 1.4em; font:600 1rem system-ui,sans-serif; cursor:pointer; }
+  #controls button:hover { background:#31363f; }
+  #banner { text-align:center; }
+</style>
+</head>
+<body>
+  <div id="status"></div>
+  <div id="board"></div>
+  <div id="controls"><button id="restart">Restart game</button></div>
+<script>
+(() => {
+  const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  const KEY = 'ultimate-ttt-v1';
+  const winner = (a) => { for (const [i,j,k] of LINES) if (a[i] && a[i]===a[j] && a[i]===a[k]) return a[i]; return null; };
+  const fresh = () => ({ cells: Array.from({length:9}, () => Array(9).fill(null)), sub: Array(9).fill(null), turn:'X', next:null, over:null, last:null });
+  let g; try { g = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch { g = fresh(); }
+
+  const boardEl = document.getElementById('board'), statusEl = document.getElementById('status');
+  const subEls = [], cellEls = [];
+  for (let b = 0; b < 9; b++) {
+    const s = document.createElement('div'); s.className = 'sub'; cellEls[b] = [];
+    for (let c = 0; c < 9; c++) {
+      const el = document.createElement('button'); el.className = 'cell'; el.setAttribute('aria-label', `board ${b+1} cell ${c+1}`);
+      el.onclick = () => play(b, c); s.appendChild(el); cellEls[b][c] = el;
+    }
+    const badge = document.createElement('div'); badge.className = 'badge'; s.appendChild(badge);
+    boardEl.appendChild(s); subEls[b] = s;
+  }
+
+  const playable = (b) => !g.sub[b] && g.cells[b].some(v => !v);
+
+  function play(b, c) {
+    if (g.over || g.cells[b][c] || g.sub[b]) return;
+    if (g.next !== null && g.next !== b) return;
+    g.cells[b][c] = g.turn; g.last = [b, c];
+    const w = winner(g.cells[b]);
+    if (w) g.sub[b] = w; else if (!g.cells[b].some(v => !v)) g.sub[b] = 'D';
+    const bw = winner(g.sub.map(v => v === 'D' ? null : v));
+    if (bw) g.over = bw;
+    else if (g.sub.every(Boolean)) g.over = 'D';
+    g.next = playable(c) ? c : null;
+    g.turn = g.turn === 'X' ? 'O' : 'X';
+    save(); render();
+  }
+
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(g)); } catch {} }
+  const mark = (v) => v === 'D' ? '–' : v;
+  const tag = (v) => `<span class="${v.toLowerCase()}">${v}</span>`;
+
+  function render() {
+    for (let b = 0; b < 9; b++) {
+      const s = subEls[b], active = !g.over && playable(b) && (g.next === null || g.next === b);
+      s.classList.toggle('active', active);
+      s.classList.toggle('done', !!g.sub[b]);
+      const badge = s.querySelector('.badge'); const v = g.sub[b];
+      badge.textContent = v ? mark(v) : ''; badge.className = 'badge' + (v && v !== 'D' ? ' ' + v.toLowerCase() : '');
+      for (let c = 0; c < 9; c++) {
+        const el = cellEls[b][c], val = g.cells[b][c];
+        el.textContent = val || ''; el.className = 'cell' + (val ? ' filled ' + val.toLowerCase() : '') + (g.last && g.last[0]===b && g.last[1]===c ? ' last' : '');
+        el.disabled = !active || !!val;
+      }
+    }
+    if (g.over === 'D') statusEl.innerHTML = 'Game over: draw';
+    else if (g.over) statusEl.innerHTML = `${tag(g.over)} wins the game!`;
+    else statusEl.innerHTML = `${tag(g.turn)} to play` + (g.next === null ? ' &middot; any open board' : ` &middot; board ${g.next + 1}`);
+  }
+
+  document.getElementById('restart').onclick = () => {
+    if (!g.last || g.over || confirm('Restart the game?')) { g = fresh(); save(); render(); }
+  };
+  render();
+})();
+</script>
+</body>
+</html>
