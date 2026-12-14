@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './analytics.css';
+import PassphraseGate from './PassphraseGate.jsx';
+import { authHeaders, clearToken } from '../privateAuth.js';
 
 // Unlisted page at /analytics: reads the all-time page views kept by /api/track.
 const RANGES = [['7 days', 7], ['30 days', 30], ['90 days', 90], ['All time', 0]];
@@ -167,7 +169,7 @@ function TopList({ title, rows }) {
   );
 }
 
-export default function AnalyticsDashboard() {
+function Dashboard({ onDenied }) {
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -184,8 +186,11 @@ export default function AnalyticsDashboard() {
   useEffect(() => {
     let live = true;
     setLoading(true);
-    fetch(`/api/track?days=${days}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    fetch(`/api/track?days=${days}`, { headers: authHeaders() })
+      .then((r) => {
+        if (r.status === 401) { clearToken(); onDenied(); return Promise.reject(r.status); }
+        return r.ok ? r.json() : Promise.reject(r.status);
+      })
       .then((d) => { if (live) { setData({ ...d, days }); setError(false); } })
       .catch(() => live && setError(true))
       .finally(() => live && setLoading(false));
@@ -227,4 +232,8 @@ export default function AnalyticsDashboard() {
       </div>
     </div>
   );
+}
+
+export default function AnalyticsDashboard() {
+  return <PassphraseGate>{(onDenied) => <Dashboard onDenied={onDenied} />}</PassphraseGate>;
 }

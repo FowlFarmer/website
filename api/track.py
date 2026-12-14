@@ -2,7 +2,7 @@
 # Stores every page view forever in MongoDB: the same things Vercel Analytics
 # shows (page, referrer, UTM, country/region/city, device, browser, OS,
 # visitors), minus its retention window.
-import os, json, re, time, urllib.parse
+import os, json, re, time, hmac, hashlib, urllib.parse
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -120,9 +120,22 @@ def _summary(days):
         out[name] = sorted(rows.values(), key=lambda row: (-row["visitors"], -row["views"]))[:TOP_N]
     return out
 
+def _authorized(header):
+    # Same token as api/auth.py: "<expiry>.<hmac>", keyed by the PRIVATE_PASSPHRASE variable.
+    secret = (os.environ.get("PRIVATE_PASSPHRASE") or "").encode()
+    token = header[7:] if header.startswith("Bearer ") else ""
+    exp, _, sig = token.partition(".")
+    if not secret or not exp.isdigit() or int(exp) < time.time():
+        return False
+    good = hmac.new(secret, f"private-page:{exp}".encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, good)
+
+
 class handler(BaseHTTPRequestHandler):
     # GET /api/track?days=30  (0 = all time) -> dashboard summary
     def do_GET(self):
+        if not _authorized(self.headers.get("authorization", "")):
+            return self._json(401, {"error": "unauthorized"})
         qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         try:
             days = max(0, int(qs.get("days", ["30"])[0]))
@@ -131,6 +144,9 @@ class handler(BaseHTTPRequestHandler):
         except Exception as e:
             log("summary.err", err=str(e))
             status, body = 500, {"error": "summary_failed"}
+        self._json(status, body)
+
+    def _json(self, status, body):
         raw = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
