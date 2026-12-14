@@ -3,96 +3,337 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a1a4a">
 <title>Ultimate Tic-Tac-Toe</title>
 <meta name="robots" content="noindex">
 <style>
-  :root { --bg:#14161a; --fg:#e8e8ea; --dim:#8a8f98; --line:#3a3f48; --x:#ff6b6b; --o:#4ecdc4; --hl:rgba(255,214,102,.18); }
+  @property --a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+  :root {
+    --px: #ff8fbd;  --px2: #ffc2dc;   /* X: sakura */
+    --po: #7fdcff;  --po2: #c4b5ff;   /* O: sky / lavender */
+    --glass: rgba(255,255,255,.09);
+    --edge: rgba(255,255,255,.22);
+    --ink: #fdf2fb;
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:12px; }
-  #status { font-size:1.25rem; font-weight:600; min-height:1.6em; display:flex; align-items:center; gap:.5em; }
-  .x { color:var(--x); } .o { color:var(--o); }
-  #board { --s:min(92vw, 78vh, 640px); width:var(--s); height:var(--s); display:grid; grid-template-columns:repeat(3,1fr); gap:calc(var(--s)*.025); }
-  .sub { position:relative; display:grid; grid-template-columns:repeat(3,1fr); gap:2px; background:var(--line); border-radius:6px; padding:2px; transition:background .15s, box-shadow .15s; }
-  .sub.active { background:#c9a227; box-shadow:0 0 0 2px #c9a227, 0 0 14px rgba(201,162,39,.5); }
-  .cell { background:var(--bg); border:0; border-radius:3px; color:inherit; font:700 calc(var(--s)*.07)/1 system-ui,sans-serif; padding:0; cursor:default; display:flex; align-items:center; justify-content:center; }
-  .sub.active .cell:not(.filled) { cursor:pointer; background:#1d2026; }
-  .sub.active .cell:not(.filled):hover { background:#2a2e36; }
-  .cell.last { background:var(--hl) !important; }
-  .sub.done .cell { opacity:.28; }
-  .sub .badge { position:absolute; inset:0; display:none; align-items:center; justify-content:center; font:800 calc(var(--s)*.26)/1 system-ui,sans-serif; pointer-events:none; background:rgba(20,22,26,.55); border-radius:6px; }
-  .sub.done .badge { display:flex; }
-  .sub.won-line { }
-  #controls button { background:#262a31; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:.6em 1.4em; font:600 1rem system-ui,sans-serif; cursor:pointer; }
-  #controls button:hover { background:#31363f; }
-  #banner { text-align:center; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    min-height: 100dvh; color: var(--ink); overflow-x: hidden;
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    background:
+      radial-gradient(60vmax 40vmax at 82% 12%, rgba(255,225,240,.55), rgba(255,225,240,0) 60%),
+      radial-gradient(70vmax 50vmax at 10% 100%, rgba(255,143,189,.45), rgba(255,143,189,0) 65%),
+      radial-gradient(60vmax 50vmax at 100% 100%, rgba(127,220,255,.28), rgba(127,220,255,0) 65%),
+      linear-gradient(180deg, #1c1342 0%, #3b2370 45%, #7a3d86 80%, #c0608f 100%);
+    background-attachment: fixed;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(14px, 3vh, 26px);
+    padding: 16px 12px 24px;
+  }
+  /* twinkling stars */
+  .stars { position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      radial-gradient(1.5px 1.5px at 12% 18%, #fff, transparent), radial-gradient(1px 1px at 28% 8%, #fff, transparent),
+      radial-gradient(1.5px 1.5px at 44% 24%, #fff, transparent), radial-gradient(1px 1px at 63% 10%, #fff, transparent),
+      radial-gradient(2px 2px at 75% 28%, #ffe9f6, transparent), radial-gradient(1px 1px at 90% 6%, #fff, transparent),
+      radial-gradient(1px 1px at 6% 44%, #fff, transparent), radial-gradient(1.5px 1.5px at 94% 46%, #fff, transparent),
+      radial-gradient(1px 1px at 52% 4%, #fff, transparent), radial-gradient(1.5px 1.5px at 20% 33%, #ffe9f6, transparent);
+    animation: twinkle 5s ease-in-out infinite alternate; }
+  .stars.b { background-position: 40px 30px; animation-duration: 7s; animation-delay: -2s; opacity: .7; }
+  @keyframes twinkle { from { opacity: .35; } to { opacity: 1; } }
+  #petals { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+
+  #status, #board, #controls { position: relative; z-index: 2; }
+
+  /* turn pill */
+  #status {
+    display: flex; align-items: center; gap: 12px; padding: 9px 22px 9px 14px; min-height: 52px;
+    background: var(--glass); border: 1px solid var(--edge); border-radius: 999px;
+    backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4);
+    box-shadow: 0 8px 30px rgba(20,8,50,.35), inset 0 1px 0 rgba(255,255,255,.25);
+    font-size: 1.15rem; letter-spacing: .04em; font-style: italic;
+    transition: box-shadow .5s;
+  }
+  #status[data-t="X"] { box-shadow: 0 8px 30px rgba(20,8,50,.35), 0 0 34px rgba(255,143,189,.35), inset 0 1px 0 rgba(255,255,255,.25); }
+  #status[data-t="O"] { box-shadow: 0 8px 30px rgba(20,8,50,.35), 0 0 34px rgba(127,220,255,.35), inset 0 1px 0 rgba(255,255,255,.25); }
+  #status .mk { width: 30px; height: 30px; animation: pop .45s cubic-bezier(.3,1.6,.5,1); }
+  #status .mk path, #status .mk circle { animation: none; stroke-dashoffset: 0; }
+  #status.win { font-size: 1.3rem; }
+  #status.win .mk { animation: pop .6s cubic-bezier(.3,1.6,.5,1), bob 2.2s ease-in-out .6s infinite; }
+  @keyframes pop { from { transform: scale(.2) rotate(-40deg); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes bob { 50% { transform: translateY(-3px) scale(1.08); } }
+
+  /* board */
+  #board {
+    --s: min(94vw, 68dvh, 620px); width: var(--s); height: var(--s);
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: calc(var(--s) * .028);
+    padding: calc(var(--s) * .03); border-radius: 26px;
+    background: linear-gradient(145deg, rgba(255,255,255,.13), rgba(255,255,255,.04));
+    border: 1px solid var(--edge);
+    backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5);
+    box-shadow: 0 30px 80px rgba(18,6,48,.5), 0 0 0 1px rgba(255,255,255,.04), inset 0 1px 0 rgba(255,255,255,.3);
+    --tc: var(--px);
+    animation: rise .9s cubic-bezier(.2,.8,.2,1) both;
+  }
+  #board[data-turn="O"] { --tc: var(--po); }
+  @keyframes rise { from { opacity: 0; transform: translateY(24px) scale(.97); } }
+
+  .sub {
+    position: relative; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 2px; min-width: 0; min-height: 0; padding: calc(var(--s) * .012);
+    border-radius: 16px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+    transition: opacity .4s, filter .4s, background .4s, transform .4s, box-shadow .4s;
+    opacity: .62; filter: saturate(.7);
+  }
+  .sub.active { opacity: 1; filter: none; background: rgba(255,255,255,.14); box-shadow: 0 0 26px color-mix(in srgb, var(--tc) 45%, transparent); }
+  .sub::before { /* spinning light border on the board(s) you may play */
+    content: ""; position: absolute; inset: -2px; border-radius: 18px; padding: 2px; pointer-events: none; opacity: 0; transition: opacity .4s;
+    background: conic-gradient(from var(--a), transparent 0 50%, var(--tc) 80%, #fff 96%, transparent 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    animation: spin 3.2s linear infinite;
+  }
+  .sub.active::before { opacity: 1; }
+  @keyframes spin { to { --a: 360deg; } }
+  .sub.done { opacity: 1; filter: none; }
+  .sub.done.wx { background: linear-gradient(145deg, rgba(255,143,189,.3), rgba(255,143,189,.08)); border-color: rgba(255,170,205,.5); }
+  .sub.done.wo { background: linear-gradient(145deg, rgba(127,220,255,.3), rgba(160,150,255,.1)); border-color: rgba(150,225,255,.5); }
+  .sub.done.wd { opacity: .5; }
+  .sub.done .cell { opacity: .22; transform: scale(.92); }
+
+  .cell {
+    position: relative; border: 0; padding: 0; color: inherit; border-radius: 30%;
+    background: rgba(255,255,255,.07); display: grid; place-items: center; cursor: default; min-width: 0; min-height: 0;
+    transition: background .2s, transform .2s, opacity .5s;
+  }
+  .sub.active .cell:not(.filled) { cursor: pointer; background: rgba(255,255,255,.13); }
+  .sub.active .cell:not(.filled):hover { background: rgba(255,255,255,.28); transform: scale(1.08); }
+  .sub.active .cell:not(.filled):active { transform: scale(.94); }
+  .cell:disabled { color: inherit; }
+  /* ghost preview of the mark you're about to place */
+  .cell::before { content: ""; position: absolute; width: 56%; height: 56%; opacity: 0; transition: opacity .2s, transform .25s; transform: scale(.6); pointer-events: none; }
+  #board[data-turn="X"] .sub.active .cell:not(.filled):hover::before {
+    opacity: .55; transform: none;
+    background: linear-gradient(45deg, transparent 44%, var(--px2) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--px2) 44% 56%, transparent 56%); }
+  #board[data-turn="O"] .sub.active .cell:not(.filled):hover::before {
+    opacity: .55; transform: none; border-radius: 50%; border: 2.5px solid var(--po); }
+
+  .mk { width: 78%; height: 78%; overflow: visible; }
+  .mk path, .mk circle { fill: none; stroke-width: 2.7; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1;
+    animation: draw .42s cubic-bezier(.3,.7,.3,1) forwards; animation-delay: var(--d, 0s); }
+  .mk path + path { --d: .2s; }
+  .mk.still path, .mk.still circle { animation: none; stroke-dashoffset: 0; }
+  .mk.x { filter: drop-shadow(0 0 3px rgba(255,120,175,.9)) drop-shadow(0 0 9px rgba(255,120,175,.55)); }
+  .mk.x path { stroke: url(#gx); }
+  .mk.o { filter: drop-shadow(0 0 3px rgba(110,215,255,.9)) drop-shadow(0 0 9px rgba(140,160,255,.55)); }
+  .mk.o circle { stroke: url(#go); }
+  .mk.d path { stroke: rgba(255,255,255,.7); stroke-width: 2; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .cell.new .mk { animation: land .5s cubic-bezier(.3,1.5,.5,1); }
+  @keyframes land { from { transform: scale(1.5); } }
+  .cell.last::after { content: ""; position: absolute; inset: 6%; border-radius: 34%; pointer-events: none;
+    border: 1.5px solid rgba(255,255,255,.55); animation: ring 2.4s ease-out infinite; }
+  @keyframes ring { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
+
+  /* big mark over a won small board */
+  .badge { position: absolute; inset: 0; display: none; place-items: center; pointer-events: none; z-index: 2; }
+  .sub.done .badge { display: grid; }
+  .badge .mk { width: 82%; height: 82%; }
+  .badge .mk path, .badge .mk circle { stroke-width: 2.2; }
+  .badge.pulse .mk { animation: badge .8s cubic-bezier(.3,1.4,.5,1); }
+  @keyframes badge { from { transform: scale(.4) rotate(-20deg); opacity: 0; } }
+  .sub.done.wx .badge .mk, .sub.done.wo .badge .mk { animation: breathe 4s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: scale(1.05); } }
+
+  #line { position: absolute; inset: calc(var(--s) * .03); width: calc(100% - var(--s) * .06); height: calc(100% - var(--s) * .06); pointer-events: none; z-index: 4; overflow: visible; }
+  #line path { fill: none; stroke: url(#gw); stroke-width: .07; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1;
+    animation: draw 1s .15s ease-in-out forwards; filter: drop-shadow(0 0 .06px #fff) drop-shadow(0 0 .14px #ffd6ea); }
+  #line.still path { animation: none; stroke-dashoffset: 0; }
+
+  /* restart */
+  #controls button {
+    display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--ink);
+    font: italic 1.02rem/1 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: .06em;
+    padding: 12px 24px 12px 18px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--edge);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 8px 26px rgba(20,8,50,.3), inset 0 1px 0 rgba(255,255,255,.25);
+    transition: transform .25s, background .25s, box-shadow .25s;
+  }
+  #controls button svg { width: 20px; height: 20px; transition: transform .6s cubic-bezier(.3,1.3,.5,1); }
+  #controls button:hover { background: rgba(255,255,255,.2); transform: translateY(-2px); box-shadow: 0 12px 30px rgba(20,8,50,.35), 0 0 24px rgba(255,170,210,.35), inset 0 1px 0 rgba(255,255,255,.3); }
+  #controls button:hover svg { transform: rotate(200deg) scale(1.1); }
+  #controls button:active { transform: scale(.96); }
+  #controls button:focus-visible, .cell:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+    #petals { display: none; }
+  }
 </style>
 </head>
 <body>
-  <div id="status"></div>
+  <div class="stars"></div><div class="stars b"></div>
+  <canvas id="petals"></canvas>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="gx" gradientUnits="userSpaceOnUse" x1="4" y1="4" x2="20" y2="20"><stop offset="0" stop-color="#ffd0e6"/><stop offset="1" stop-color="#ff7fb2"/></linearGradient>
+      <linearGradient id="go" gradientUnits="userSpaceOnUse" x1="4" y1="4" x2="20" y2="20"><stop offset="0" stop-color="#8ff0ff"/><stop offset="1" stop-color="#b7a2ff"/></linearGradient>
+      <linearGradient id="gw" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="3" y2="3"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#ffe3f1"/><stop offset="1" stop-color="#fff"/></linearGradient>
+    </defs>
+  </svg>
+
+  <div id="status" aria-live="polite"></div>
   <div id="board"></div>
-  <div id="controls"><button id="restart">Restart game</button></div>
+  <div id="controls">
+    <button id="restart" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c2.5 2 3.6 4.3 3.6 6.3 0 1.4-.6 2.3-1.6 3.2M12 3C9.5 5 8.4 7.3 8.4 9.3c0 1.4.6 2.3 1.6 3.2M5 13.5C6.6 11.6 9 11 11 11.6M19 13.5c-1.6-1.9-4-2.5-6-1.9M12 12.5c-2 .4-3.8 2-4.2 4.6M12 12.5c2 .4 3.8 2 4.2 4.6M7.8 17.1c1 2.3 2.6 3.4 4.2 3.9 1.6-.5 3.2-1.6 4.2-3.9"/></svg>
+      Restart game
+    </button>
+  </div>
+
 <script>
 (() => {
   const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
   const KEY = 'ultimate-ttt-v1';
-  const winner = (a) => { for (const [i,j,k] of LINES) if (a[i] && a[i]===a[j] && a[i]===a[k]) return a[i]; return null; };
+  const lineOf = (a) => { for (const L of LINES) { const [i,j,k] = L; if (a[i] && a[i] !== 'D' && a[i]===a[j] && a[i]===a[k]) return L; } return null; };
+  const winner = (a) => { const L = lineOf(a); return L ? a[L[0]] : null; };
   const fresh = () => ({ cells: Array.from({length:9}, () => Array(9).fill(null)), sub: Array(9).fill(null), turn:'X', next:null, over:null, last:null });
   let g; try { g = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch { g = fresh(); }
 
+  const SVG = {
+    X: '<svg class="mk x{s}" viewBox="0 0 24 24"><path pathLength="1" d="M5.5 5.5L18.5 18.5"/><path pathLength="1" d="M18.5 5.5L5.5 18.5"/></svg>',
+    O: '<svg class="mk o{s}" viewBox="0 0 24 24"><circle pathLength="1" cx="12" cy="12" r="7.2" transform="rotate(-100 12 12)"/></svg>',
+    D: '<svg class="mk d{s}" viewBox="0 0 24 24"><path pathLength="1" d="M4 12Q8 7 12 12T20 12"/></svg>',
+  };
+  const mark = (v, still) => SVG[v].replace('{s}', still ? ' still' : '');
+
   const boardEl = document.getElementById('board'), statusEl = document.getElementById('status');
-  const subEls = [], cellEls = [];
+  const subEls = [], cellEls = [], badgeEls = [];
   for (let b = 0; b < 9; b++) {
     const s = document.createElement('div'); s.className = 'sub'; cellEls[b] = [];
     for (let c = 0; c < 9; c++) {
-      const el = document.createElement('button'); el.className = 'cell'; el.setAttribute('aria-label', `board ${b+1} cell ${c+1}`);
+      const el = document.createElement('button'); el.type = 'button'; el.className = 'cell'; el.setAttribute('aria-label', `board ${b+1} cell ${c+1}`);
       el.onclick = () => play(b, c); s.appendChild(el); cellEls[b][c] = el;
     }
-    const badge = document.createElement('div'); badge.className = 'badge'; s.appendChild(badge);
+    const badge = document.createElement('div'); badge.className = 'badge'; s.appendChild(badge); badgeEls[b] = badge;
     boardEl.appendChild(s); subEls[b] = s;
   }
+  const NS = 'http://www.w3.org/2000/svg';
+  const lineSvg = document.createElementNS(NS, 'svg'); lineSvg.id = 'line'; lineSvg.setAttribute('viewBox', '0 0 3 3'); lineSvg.setAttribute('preserveAspectRatio', 'none');
+  boardEl.appendChild(lineSvg);
 
   const playable = (b) => !g.sub[b] && g.cells[b].some(v => !v);
 
   function play(b, c) {
     if (g.over || g.cells[b][c] || g.sub[b]) return;
     if (g.next !== null && g.next !== b) return;
-    g.cells[b][c] = g.turn; g.last = [b, c];
+    const mover = g.turn;
+    g.cells[b][c] = mover; g.last = [b, c];
     const w = winner(g.cells[b]);
     if (w) g.sub[b] = w; else if (!g.cells[b].some(v => !v)) g.sub[b] = 'D';
-    const bw = winner(g.sub.map(v => v === 'D' ? null : v));
+    const bw = winner(g.sub);
     if (bw) g.over = bw;
     else if (g.sub.every(Boolean)) g.over = 'D';
     g.next = playable(c) ? c : null;
-    g.turn = g.turn === 'X' ? 'O' : 'X';
+    g.turn = mover === 'X' ? 'O' : 'X';
     save(); render();
+    if (w) burst(subEls[b], mover, 16);
+    if (bw) setTimeout(() => burst(boardEl, bw, 90), 350);
   }
 
   function save() { try { localStorage.setItem(KEY, JSON.stringify(g)); } catch {} }
-  const mark = (v) => v === 'D' ? '–' : v;
-  const tag = (v) => `<span class="${v.toLowerCase()}">${v}</span>`;
+  let ready = false;
 
   function render() {
+    const still = !ready;
+    boardEl.dataset.turn = g.turn;
     for (let b = 0; b < 9; b++) {
-      const s = subEls[b], active = !g.over && playable(b) && (g.next === null || g.next === b);
+      const s = subEls[b], active = !g.over && playable(b) && (g.next === null || g.next === b), v = g.sub[b];
       s.classList.toggle('active', active);
-      s.classList.toggle('done', !!g.sub[b]);
-      const badge = s.querySelector('.badge'); const v = g.sub[b];
-      badge.textContent = v ? mark(v) : ''; badge.className = 'badge' + (v && v !== 'D' ? ' ' + v.toLowerCase() : '');
+      s.classList.toggle('done', !!v);
+      s.classList.toggle('wx', v === 'X'); s.classList.toggle('wo', v === 'O'); s.classList.toggle('wd', v === 'D');
+      const bd = badgeEls[b];
+      if ((bd.dataset.v || '') !== (v || '')) {
+        bd.dataset.v = v || ''; bd.innerHTML = v ? mark(v, still) : ''; bd.classList.toggle('pulse', !!v && !still);
+      }
       for (let c = 0; c < 9; c++) {
-        const el = cellEls[b][c], val = g.cells[b][c];
-        el.textContent = val || ''; el.className = 'cell' + (val ? ' filled ' + val.toLowerCase() : '') + (g.last && g.last[0]===b && g.last[1]===c ? ' last' : '');
+        const el = cellEls[b][c], val = g.cells[b][c] || '';
+        if ((el.dataset.v || '') !== val) { el.dataset.v = val; el.innerHTML = val ? mark(val, still) : ''; el.classList.toggle('new', !!val && !still); }
+        el.classList.toggle('filled', !!val);
+        el.classList.toggle('last', !!(g.last && g.last[0] === b && g.last[1] === c));
         el.disabled = !active || !!val;
       }
     }
-    if (g.over === 'D') statusEl.innerHTML = 'Game over: draw';
-    else if (g.over) statusEl.innerHTML = `${tag(g.over)} wins the game!`;
-    else statusEl.innerHTML = `${tag(g.turn)} to play` + (g.next === null ? ' &middot; any open board' : ` &middot; board ${g.next + 1}`);
+    // winning line through the three won boards
+    const L = g.over && g.over !== 'D' ? lineOf(g.sub) : null;
+    const key = L ? L.join('') : '';
+    if (lineSvg.dataset.k !== key) {
+      lineSvg.dataset.k = key; lineSvg.classList.toggle('still', still);
+      if (L) {
+        const p = (i) => [(i % 3) + .5, Math.floor(i / 3) + .5];
+        const [x1, y1] = p(L[0]), [x2, y2] = p(L[2]);
+        const dx = (x2 - x1) * .08, dy = (y2 - y1) * .08; // overshoot a touch
+        lineSvg.innerHTML = `<path pathLength="1" d="M${x1 - dx} ${y1 - dy}L${x2 + dx} ${y2 + dy}"/>`;
+      } else lineSvg.innerHTML = '';
+    }
+    // status pill
+    const sKey = g.over ? 'over' + g.over : g.turn + (g.next === null);
+    if (statusEl.dataset.k !== sKey) {
+      statusEl.dataset.k = sKey; statusEl.dataset.t = g.over && g.over !== 'D' ? g.over : g.over ? '' : g.turn;
+      statusEl.classList.toggle('win', !!g.over);
+      if (g.over === 'D') statusEl.innerHTML = `${mark('D', true)}<span>A quiet draw</span>`;
+      else if (g.over) statusEl.innerHTML = `${mark(g.over, true)}<span>wins the game</span>`;
+      else statusEl.innerHTML = `${mark(g.turn, true)}<span>${g.next === null ? 'play anywhere' : 'play in the glow'}</span>`;
+    }
+    ready = true;
   }
 
   document.getElementById('restart').onclick = () => {
-    if (!g.last || g.over || confirm('Restart the game?')) { g = fresh(); save(); render(); }
+    if (!g.last || g.over || confirm('Restart the game?')) { g = fresh(); save(); ready = false; render(); }
   };
+
+  /* ---- falling sakura + bursts ---- */
+  const cv = document.getElementById('petals'), ctx = cv.getContext('2d');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W = 0, H = 0, dpr = 1, petals = [];
+  const resize = () => { dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  addEventListener('resize', resize); resize();
+  const PINK = [[255,190,215],[255,160,200],[255,215,230],[250,175,205]];
+  const COL = { X: [[255,150,195],[255,205,225],[255,235,244]], O: [[130,220,255],[190,170,255],[225,240,255]] };
+  const spawn = (top) => ({ x: Math.random() * W, y: top ? -20 : Math.random() * H, s: 5 + Math.random() * 6, vy: .35 + Math.random() * .7, ph: Math.random() * 6.3,
+    sw: .4 + Math.random() * .8, r: Math.random() * 6.3, vr: (Math.random() - .5) * .03, a: .35 + Math.random() * .4, c: PINK[(Math.random() * PINK.length) | 0], burst: false });
+  if (!calm) for (let i = 0; i < Math.min(34, W / 30); i++) petals.push(spawn(false));
+  function burst(el, who, n) {
+    if (calm) return;
+    const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, cols = COL[who];
+    for (let i = 0; i < n; i++) {
+      const ang = Math.random() * 6.3, sp = 1.5 + Math.random() * (n > 30 ? 7 : 4);
+      petals.push({ x: cx + (Math.random() - .5) * r.width * (n > 30 ? .8 : .3), y: cy + (Math.random() - .5) * r.height * (n > 30 ? .5 : .3), s: 5 + Math.random() * 6,
+        vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 1.5, ph: Math.random() * 6.3, sw: 0, r: Math.random() * 6.3, vr: (Math.random() - .5) * .25,
+        a: 1, c: cols[(Math.random() * cols.length) | 0], burst: true, life: 1 });
+    }
+  }
+  function petal(p) {
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.scale(1, .55 + .45 * Math.abs(Math.cos(p.ph)));
+    const s = p.s; ctx.beginPath(); ctx.moveTo(0, -s);
+    ctx.bezierCurveTo(s * .95, -s * .55, s * .8, s * .55, 0, s); ctx.bezierCurveTo(-s * .8, s * .55, -s * .95, -s * .55, 0, -s * .55); ctx.bezierCurveTo(-s * .2, -s * .9, 0, -s, 0, -s);
+    ctx.fillStyle = `rgba(${p.c[0]},${p.c[1]},${p.c[2]},${p.a})`; ctx.fill(); ctx.restore();
+  }
+  let t = 0;
+  function tick() {
+    if (!document.hidden) {
+      ctx.clearRect(0, 0, W, H); t += .016;
+      for (let i = petals.length - 1; i >= 0; i--) {
+        const p = petals[i];
+        if (p.burst) { p.vx *= .965; p.vy = p.vy * .965 + .07; p.life -= .011; p.a = Math.max(p.life, 0); if (p.life <= 0) { petals.splice(i, 1); continue; } }
+        else { p.x += Math.sin(t * p.sw + p.ph) * .5 + .15; p.vx = 0; if (p.y > H + 20 || p.x > W + 20) { petals[i] = spawn(true); continue; } }
+        p.x += p.vx || 0; p.y += p.vy; p.r += p.vr; p.ph += .035; petal(p);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+  if (!calm) tick();
+
   render();
 })();
 </script>
