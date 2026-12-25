@@ -1,5 +1,7 @@
 # Quests scene: Yosemite Point at sunset
 
+> Where the work stands, and how to carry on with it: [yosemite-handoff.md](yosemite-handoff.md).
+
 Replace the Fuji photo and the current rock ledge behind the seated figure with a real 3D view from
 Yosemite Point: one clean granite shelf in front, Half Dome glowing behind, nothing else competing.
 
