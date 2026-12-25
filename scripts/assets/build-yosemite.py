@@ -501,11 +501,11 @@ def trees():
     for seed in range(3):
         rng = np.random.default_rng(40 + seed)
         blobs = [((0, 0, .3), (.012, .012, .34))]
-        for k in range(15):
-            h = rng.uniform(.34, .95)
-            out, turn = (.17 + .05 * seed / 2) * math.sin(math.pi * min(1, (1.04 - h) / .62)) * rng.uniform(.2, 1), rng.uniform(0, 6.283)
-            wide = rng.uniform(.055, .10) * (1.25 - .6 * h)
-            blobs.append(((out * math.cos(turn), out * math.sin(turn), h), (wide, wide, wide * .55)))
+        for k in range(26):
+            h = rng.uniform(.24, .97)
+            out, turn = (.13 + .03 * seed / 2) * min(1, (1.02 - h) / .38) ** .7 * rng.uniform(.2, 1), rng.uniform(0, 6.283)
+            wide = rng.uniform(.040, .075) * (1.3 - .7 * h)
+            blobs.append(((out * math.cos(turn), out * math.sin(turn), h), (wide, wide, wide * .95)))
         keep(*clumps(rng, blobs), trees)
         rng = np.random.default_rng(60 + seed)
         keep(*clumps(rng, [((rng.normal(0, .5), rng.normal(0, .5), rng.uniform(.2, .5)), (.5, .5, .42)) for k in range(4)]), shrubs)
@@ -595,7 +595,7 @@ def develop(light, exposure=1.):
     v = np.where(v <= .0031308, v * 12.92, 1.055 * np.maximum(v, 1e-6) ** (1 / 2.4) - .055)
     tone = (v @ luma)[..., None]
     v = tone + (v - tone) * 1.05
-    v = v + (1 - tone) ** 3 * np.array([.045, .040, .085], 'f4') + tone ** 2 * np.array([.018, .004, -.020], 'f4')
+    v = v + (1 - tone) ** 3 * np.array([.060, .056, .092], 'f4') + tone ** 2 * np.array([.018, .004, -.020], 'f4')
     return np.clip(v, 0, 1)
 
 
@@ -627,6 +627,9 @@ def terrain(part=None, scale=1., samples=24):
 
     # Scrub and soil hold wherever it isn't steep, and give out towards the bare high domes.
     scrub = np.clip((up - .62) / .26, 0, 1) * (1 - wall) * (1 - .75 * np.clip((grid[..., 2] - 230) / 200, 0, 1))
+    # Half Dome itself is bare.
+    level = np.hypot(grid[..., 0], grid[..., 1])
+    scrub *= 1 - np.clip((grid[..., 2] - 260) / 90, 0, 1) * ((level > 4500) & (level < 6400))
     # A forest: spots at random over the ground, kept where it's wooded and the eye can see them.
     rng = np.random.default_rng(5)
     count = int(2600000 * (last - first) / (right - left))
@@ -684,7 +687,7 @@ def terrain(part=None, scale=1., samples=24):
     firs, bush = trees()
     plant(scene, places, tall, firs)
     plant(scene, shrubs, low, bush)
-    add_light(scene, direction(**SUN), 13., (1., .47, .24), .012, (.30, .33, .80), .50)
+    add_light(scene, direction(**SUN), 13., (1., .47, .24), .012, (.30, .33, .72), .62)
     camera = bpy.data.objects.new('Bake', bpy.data.cameras.new('Bake'))
     scene.collection.objects.link(camera)
     scene.camera = camera
@@ -712,7 +715,7 @@ def grade(part=None):
     # Shade climbs the slope that lies behind the quest card, so the eye goes to Half Dome.
     shade = np.outer(smooth((-1.2 - elevation) / 4.6), smooth((102 - azimuth) / 5))[..., None].astype('f4')
     lit = bleed(light[..., :3] / np.maximum(alpha, .02)[..., None], alpha)
-    rgb = develop(lit * (1 - shade * (1 - np.array([.38, .38, .48], 'f4'))), EXPOSURE)
+    rgb = develop(lit * (1 - shade * (1 - np.array([.62, .62, .72], 'f4'))), EXPOSURE)
     if part:
         rgb = rgb * alpha[..., None] + np.array([.95, .60, .70]) * (1 - alpha[..., None])
         Image.fromarray((rgb.clip(0, 1) * 255).astype('u1')).save(at('test.png'))
