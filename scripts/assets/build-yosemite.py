@@ -2,7 +2,9 @@
 
     python -m venv venv && venv/bin/pip install bpy rasterio pyproj scipy pillow
     venv/bin/python scripts/assets/build-yosemite.py WORK fetch     # lidar, once
-    venv/bin/python scripts/assets/build-yosemite.py WORK terrain   # mesh + baked picture (minutes)
+    venv/bin/python scripts/assets/build-yosemite.py WORK terrain   # mesh + baked picture (half an hour)
+    venv/bin/python scripts/assets/build-yosemite.py WORK grade     # only its colours, from the last render
+    venv/bin/python scripts/assets/build-yosemite.py WORK grain
     venv/bin/python scripts/assets/build-yosemite.py WORK shelf assets/kitsune/plain.glb
     venv/bin/python scripts/assets/build-yosemite.py WORK clouds
     node scripts/assets/optimize-yosemite.mjs WORK
@@ -423,7 +425,7 @@ def direction(azimuth, elevation):
 def alpenglow(rgb):
     """The grade: sunlit rock pushed towards orange-pink, shade left violet."""
     light = rgb @ np.array([.3, .59, .11])
-    warm = np.clip((rgb[..., 0] - rgb[..., 2] + .10) / .22, 0, 1) * np.clip((light - .30) / .35, 0, 1) * .62
+    warm = np.clip((rgb[..., 0] - rgb[..., 2] + .10) / .22, 0, 1) * np.clip((light - .30) / .35, 0, 1) * .46
     return rgb * (1 - warm[..., None]) + warm[..., None] * light[..., None] * np.array([1.34, .84, .70])
 
 
@@ -526,6 +528,22 @@ def terrain(part=None, scale=1., samples=24):
         sky = np.array([.95, .60, .70])
         Image.fromarray(((rgb * alpha[..., None] + sky * (1 - alpha[..., None])).clip(0, 1) * 255).astype('u1')).save(at('test.png'))
         return
+    grade()
+
+
+def grade():
+    """Finishes the terrain's render: the colour, and the evening drawn over the near slope."""
+    from PIL import Image
+    raw = np.asarray(Image.open(at('terrain-raw.png')).convert('RGBA')).astype('f4') / 255
+    rgb, alpha = alpenglow(raw[..., :3]), raw[..., 3]
+    rows, columns = alpha.shape
+    tall = math.tan(math.radians(BAKE['fov'] / 2))
+    azimuth = BAKE['yaw'] + np.degrees(np.arctan(np.linspace(-1, 1, columns) * tall * columns / rows))
+    elevation = BAKE['pitch'] + np.degrees(np.arctan(np.linspace(1, -1, rows) * tall))
+    smooth = lambda t: (lambda c: c * c * (3 - 2 * c))(np.clip(t, 0, 1))
+    # Shade climbs the slope that lies behind the quest card, so the eye goes to Half Dome.
+    shade = np.outer(smooth((-1.2 - elevation) / 4.6), smooth((102 - azimuth) / 5))[..., None].astype('f4')
+    rgb = rgb * (1 - shade * (1 - np.array([.40, .39, .62], 'f4')))
     # The skyline's coverage goes in the alpha, kept off zero so no colour is lost there.
     picture = np.dstack([bleed(rgb, alpha), .15 + .85 * alpha])
     Image.fromarray((picture.clip(0, 1) * 255).astype('u1')).save(at('terrain.png'))
@@ -557,8 +575,8 @@ def shelf(figure_path, scale=1.):
     rust = n.ramp(n.noise(1.1, 7), .56, (0, 0, 0), .72, (1, 1, 1))
     rock = n.mix(n.math('MULTIPLY', rust, .35), rock, (.52, .33, .22, 1))
     rock = n.mix(n.math('MULTIPLY', lichen, .62), rock, (.15, .14, .15, 1))
-    n.put(n.mix(1., rock, n.ramp(n.noise(26, 4), .36, (.62, .61, .63), .54, (1, 1, 1)), 'MULTIPLY'), surface.inputs['Base Color'])
-    n.put(n.bump(n.math('ADD', n.noise(2.6, 9), n.math('MULTIPLY', n.noise(17, 6), .22)), .6, .10), surface.inputs['Normal'])
+    n.put(n.mix(1., rock, n.ramp(n.noise(26, 4), .36, (.80, .79, .81), .54, (1, 1, 1)), 'MULTIPLY'), surface.inputs['Base Color'])
+    n.put(n.bump(n.math('ADD', n.noise(2.6, 5), n.math('MULTIPLY', n.noise(17, 6), .08)), .30, .10), surface.inputs['Normal'])
     n.put(surface.outputs[0], output.inputs[0])
 
     # One broad sheet of granite, level where he sits, rounding off smoothly at its lip.
@@ -675,5 +693,5 @@ def clouds():
     Image.fromarray((np.dstack([amount, lit, np.zeros_like(lit)]) * 255).astype('u1')).save(at('clouds.png'))
 
 
-{'fetch': fetch, 'terrain': terrain,
+{'fetch': fetch, 'terrain': terrain, 'grade': grade,
  'test': lambda: terrain([float(v) for v in sys.argv[3].split(',')], float(sys.argv[4]), int(sys.argv[5])), 'shelf': lambda: shelf(sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 1.), 'grain': grain, 'clouds': clouds}[STAGE]()

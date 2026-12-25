@@ -9,7 +9,7 @@ import { prune, quantize, reorder } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 
-const [work, triangles = '70000'] = process.argv.slice(2);
+const [work, triangles = '64000'] = process.argv.slice(2);
 const out = new URL('../../public/models/yosemite/', import.meta.url).pathname;
 await mkdir(out, { recursive: true });
 await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready]);
@@ -68,7 +68,11 @@ console.log('terrain error', error.toFixed(5));
 const turned = new Float32Array(world.length);
 for (let i = 0; i < world.length; i += 3) turned.set([world[i], world[i + 2], -world[i + 1]], i);
 await pack('terrain', turned, kept);
-await pack('shelf', await read('shelf.positions', Float32Array), await read('shelf.indices', Uint32Array), await read('shelf.uvs', Float32Array));
+// The shelf's picture is laid straight down onto it, so it can lose triangles freely.
+const slab = await read('shelf.positions', Float32Array);
+const [slabKept, slabError] = MeshoptSimplifier.simplify(await read('shelf.indices', Uint32Array), slab, 3, 24000 * 3, 0.01);
+console.log('shelf error', slabError.toFixed(5));
+await pack('shelf', slab, slabKept, await read('shelf.uvs', Float32Array));
 
 const CROP = 0.72;
 const bake = JSON.parse(await readFile(path.join(work, 'bake.json')));

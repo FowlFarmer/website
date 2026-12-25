@@ -20,12 +20,14 @@ const EXPECTED_BYTES = {
   '/models/lawson/dawn-environment.hdr': 371346,
   '/models/kitsune/keria.glb': 2107476,
   '/models/kitsune/tail.glb': 29504,
-  '/models/yosemite/terrain.glb': 227344,
-  '/models/yosemite/terrain.webp': 150460,
-  '/models/yosemite/terrain-mobile.webp': 48824,
   '/models/yosemite/clouds.webp': 61374,
-  '/models/yosemite/shelf.glb': 133524,
-  '/models/yosemite/shelf.webp': 332108,
+  '/models/yosemite/grain.webp': 53602,
+  '/models/yosemite/shelf-mobile.webp': 85852,
+  '/models/yosemite/shelf.glb': 115976,
+  '/models/yosemite/shelf.webp': 248376,
+  '/models/yosemite/terrain-mobile.webp': 189750,
+  '/models/yosemite/terrain.glb': 214796,
+  '/models/yosemite/terrain.webp': 548372,
 };
 // Their names under the loading screen's percentage while they download.
 const STAGE_NAMES = [

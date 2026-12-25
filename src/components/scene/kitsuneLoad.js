@@ -55,7 +55,7 @@ export function loadKitsuneStage({
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform sampler2D grain;\nvarying vec2 vGrain;')
         .replace('#include <map_fragment>', `#include <map_fragment>
-          diffuseColor.rgb *= 0.36 + 1.28 * mix(texture2D(grain, vGrain * 0.93).r, texture2D(grain, vGrain.yx * 0.31).r, 0.4);`);
+          diffuseColor.rgb *= 0.56 + 0.88 * mix(texture2D(grain, vGrain * 0.93).r, texture2D(grain, vGrain.yx * 0.31).r, 0.4);`);
     };
     shelf.scene.traverse((object) => {
       if (object.isMesh) object.material = granite;
