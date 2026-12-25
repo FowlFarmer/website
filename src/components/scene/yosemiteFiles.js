@@ -2,10 +2,13 @@
 // (kitsuneLoad.js). Apart from them, so the page can start the downloads without loading three.js.
 const BASE = '/models/yosemite/';
 export const YOSEMITE_SHELF_URL = `${BASE}shelf.glb`;
-export const YOSEMITE_GRAIN_URL = `${BASE}grain.webp`;
-export const yosemiteShelfLightUrl = (mobile) => `${BASE}shelf${mobile ? '-mobile' : ''}.webp`;
+// The shelf's colour, the light on it, which way it faces, and its close-up grain.
+export const yosemiteShelfUrls = (mobile) => [
+  ...['color', 'light', 'normal'].map((map) => `${BASE}shelf-${map}${mobile ? '-mobile' : ''}.webp`),
+  `${BASE}grain.webp`,
+];
 export const yosemiteUrls = (mobile) => ({
   terrain: `${BASE}terrain.glb`,
   light: `${BASE}terrain${mobile ? '-mobile' : ''}.webp`,
-  clouds: `${BASE}clouds.webp`,
+  clouds: `${BASE}clouds${mobile ? '-mobile' : ''}.webp`,
 });

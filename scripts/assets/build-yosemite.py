@@ -1,6 +1,6 @@
 """Builds the quests page's view from Yosemite Point (docs/yosemite-point-plan.md).
 
-    python -m venv venv && venv/bin/pip install bpy rasterio pyproj scipy pillow
+    python -m venv venv && venv/bin/pip install bpy rasterio pyproj scipy pillow OpenEXR
     venv/bin/python scripts/assets/build-yosemite.py WORK fetch     # lidar, once
     venv/bin/python scripts/assets/build-yosemite.py WORK terrain   # mesh + baked picture (half an hour)
     venv/bin/python scripts/assets/build-yosemite.py WORK grade     # only its colours, from the last render
@@ -35,6 +35,7 @@ CLEAN_ZONE = 420
 # optimize-yosemite.mjs passes it on to the page (yosemiteBackdrop.js) in yosemite.json.
 BAKE = dict(yaw=101.0, pitch=-4.5, fov=36.0, width=5632, height=2816)
 SUN = dict(azimuth=257.0, elevation=6.0)
+EXPOSURE = .80
 TILE = ('https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_YosemiteNP_2019_D19/TIFF/'
         'USGS_1M_11_x27y{}_CA_YosemiteNP_2019_D19.tif')
 WINDOW = (270300, 4176000, 277600, 4182900)
@@ -152,12 +153,38 @@ def fractal3(x, y, z, seed, octaves=4):
     return total / (1 - .5 ** octaves)
 
 
+def half_dome(grid):
+    """Where on Half Dome's great face each point is, going by how it looks from here: across it (0 at
+    its left corner, 1 at its right), down from its brow (0 to 1 at its foot), and whether it's on it."""
+    x, y, z = np.moveaxis(grid, -1, 0)
+    level = np.hypot(x, y)
+    azimuth, elevation = np.degrees(np.arctan2(x, y)), np.degrees(np.arctan2(z, level))
+    brow = np.interp(azimuth, (103.2, 104.3, 105.4, 106.7, 107.8, 108.3), (4.4, 6.0, 5.9, 5.45, 4.5, 3.8))
+    across, down = (azimuth - 104.2) / 3.7, (brow - elevation) / 5.9
+    soft = lambda t: np.clip(t, 0, 1)
+    on = soft((across + .62) / .12) * soft((1.12 - across) / .08) * soft((down + .03) / .03) * soft((1.12 - down) / .1)
+    return across, down, on * ((level > 4500) & (level < 6200))
+
+
 def stain(grid, wall):
     """Where water runs down the walls and blackens them: long upright streaks, in curtains."""
     x, y, z = np.moveaxis(grid, -1, 0)
     streak = fractal3(x / 15, y / 15, z / 900, 71, 3)
     curtain = fractal3(x / 170, y / 170, z / 420, 81, 3)
-    return np.minimum(wall * 1.8, 1) * np.clip((streak + .75 * (curtain - .5) - .52) / .12, 0, 1)
+    dark = np.clip((streak + .75 * (curtain - .5) - .52) / .12, 0, 1)
+    # Half Dome's own, from photographs: the black curtain hung from its brow a third of the way
+    # across, ragged at its foot; thinner ones along the rest of the brow; grey, weathered rock low
+    # and to the left; and fresh, pale rock to the right of the curtain.
+    across, down, on = half_dome(grid)
+    fine = fractal3(x / 9, y / 9, z / 800, 91, 3) - .5
+    edge = np.abs(across - .33 - .05 * fine) / (.10 + .03 * down)
+    curtain = np.clip((1.2 - edge) / .3, 0, 1) * np.clip((.50 + 1.5 * fine - down) / .16, 0, 1)
+    curtain = curtain * np.clip(1.0 + 1.1 * fine, .5, 1)
+    brow = np.clip((fine * 2.4 + .34 - down * 1.5 + .35 * np.clip((across - .62) / .2, 0, 1)) / .3, 0, 1) * .62
+    weathered = np.clip((down - .42 + .3 * fine) / .4, 0, 1) * .34 * np.clip(.7 + 2.4 * fine, 0, 1)
+    fresh = np.clip((across - .40) / .05, 0, 1) * np.clip((.74 - across) / .10, 0, 1) * np.clip((.72 + fine - down) / .2, 0, 1)
+    own = np.clip(np.maximum(np.maximum(curtain, brow * (1 - .7 * fresh)), weathered), 0, 1)
+    return np.minimum(wall * 1.8, 1) * dark * (1 - on) + own * on, on * fresh * np.clip(.75 + 1.5 * fine, 0, 1)
 
 
 def normals(grid):
@@ -185,6 +212,10 @@ def carve(grid):
         return np.clip(1 - np.abs(v - .5) * sharp, 0, 1) ** 1.5 * there
     relief = 4.2 * plate - 15 * crack(120, 1100, 31, 26) - 6 * crack(46, 420, 33, 16)
     relief += 5 * (fractal3(x / 45, y / 45, z / 60, 41, 4) - .5)
+    # Half Dome's face is sheer: shallow flutes and a few long cracks, not folds.
+    on = half_dome(grid)[2]
+    sheer = 10 + 1.3 * plate - 5 * crack(150, 1500, 35, 34) + 4 * (fractal3(x / 11, y / 11, z / 500, 43, 2) - .5)
+    relief = relief * (1 - on) + sheer * on
     flat = np.stack([n[..., 0], n[..., 1], np.zeros_like(wall)], -1)
     flat /= np.maximum(np.linalg.norm(flat, axis=-1, keepdims=True), 1e-6)
     return grid + (flat * (wall * (relief - 15))[..., None]).astype('f4'), wall
@@ -201,13 +232,30 @@ def fresh_scene(width, height, samples):
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = samples
-    scene.cycles.max_bounces = 3
+    scene.cycles.max_bounces = 5
+    scene.cycles.diffuse_bounces = 4
     scene.cycles.use_denoising = True
     scene.render.film_transparent = True
     scene.render.resolution_x, scene.render.resolution_y = width, height
-    scene.view_settings.view_transform = 'AgX'
-    scene.view_settings.look = 'AgX - Medium High Contrast'
+    # Everything is saved as light, not colour: 16-bit floats, graded afterwards (develop()).
+    scene.render.image_settings.file_format = 'OPEN_EXR'
+    scene.render.image_settings.color_mode = 'RGBA'
+    scene.render.image_settings.color_depth = '16'
     return scene
+
+
+def render(scene, name):
+    """Renders to WORK/name.exr and returns its linear light, alpha last."""
+    import bpy
+    scene.render.filepath = at(name + '.exr')
+    bpy.ops.render.render(write_still=True)
+    return read_light(name)
+
+
+def read_light(name):
+    import OpenEXR
+    channels = OpenEXR.File(at(name + '.exr'), separate_channels=True).channels()
+    return np.dstack([channels[c].pixels.astype('f4') for c in 'RGBA'])
 
 
 def add_mesh(scene, vertices, faces, material):
@@ -307,7 +355,7 @@ def haze(n, surface):
     deep = n.math('MULTIPLY', n.math('MAXIMUM', n.math('MULTIPLY', n.math('ADD', place.outputs[2], 250.), -.0011), 0.), .00012)
     depth = n.math('MULTIPLY', distance, n.math('ADD', deep, .000036))
     air = n.add('ShaderNodeEmission')
-    air.inputs[0].default_value = (.44, .25, .56, 1)
+    air.inputs[0].default_value = (.30, .265, .43, 1)
     blend, output = n.add('ShaderNodeMixShader'), n.add('ShaderNodeOutputMaterial')
     n.put(n.math('SUBTRACT', 1., n.math('POWER', math.e, n.math('MULTIPLY', depth, -1.))), blend.inputs[0])
     n.put(surface, blend.inputs[1])
@@ -322,8 +370,26 @@ def evening(n, color):
     n.put(n.position.outputs['Position'], place.inputs[0])
     dusk = n.ramp(n.math('ADD', n.math('ADD', n.math('MULTIPLY', place.outputs[2], .0008), .62),
                          n.math('MULTIPLY', n.math('SUBTRACT', n.noise(.004, 6), .5), .12)),
-                  .40, (.20, .17, .34), .70, (1, 1, 1))
+                  .40, (.22, .21, .33), .70, (1, 1, 1))
     return n.mix(1., color, dusk, 'MULTIPLY')
+
+
+def fractures(n, scale, stretch, width):
+    """A net of joints in the rock: 1 along them, 0 between."""
+    bent, node, mapping = n.add('ShaderNodeVectorMath', operation='ADD'), n.add('ShaderNodeTexVoronoi', feature='DISTANCE_TO_EDGE'), n.add('ShaderNodeMapping')
+    wobble = n.add('ShaderNodeTexNoise')
+    n.put(n.position.outputs['Position'], wobble.inputs['Vector'])
+    wobble.inputs['Scale'].default_value, wobble.inputs['Detail'].default_value = scale * .8, 5
+    push = n.add('ShaderNodeVectorMath', operation='SCALE')
+    n.put(wobble.outputs[1], push.inputs[0])
+    push.inputs['Scale'].default_value = .9 / scale
+    n.put(n.position.outputs['Position'], bent.inputs[0])
+    n.put(push.outputs[0], bent.inputs[1])
+    mapping.inputs['Scale'].default_value = stretch
+    n.put(bent.outputs[0], mapping.inputs[0])
+    n.put(mapping.outputs[0], node.inputs['Vector'])
+    node.inputs['Scale'].default_value = scale
+    return n.ramp(node.outputs[0], 0., (1, 1, 1), width, (0, 0, 0))
 
 
 def mountain_material():
@@ -335,14 +401,24 @@ def mountain_material():
     granite = n.mix(n.ramp(broad, .35, (0, 0, 0), .65, (1, 1, 1)), (.40, .38, .37, 1), (.60, .56, .52, 1))
     granite = n.mix(.55, granite, n.ramp(grain, .3, (.55, .54, .56), .62, (1, 1, 1)), 'MULTIPLY')
     stains = n.add('ShaderNodeAttribute', attribute_name='stains').outputs['Fac']
-    granite = n.mix(n.math('MULTIPLY', stains, .85), granite, (.10, .09, .11, 1))
+    granite = n.mix(n.math('MULTIPLY', stains, .94), granite, (.055, .05, .06, 1))
     pale = n.ramp(n.noise(.05, 4, (1, 1, .06)), .60, (0, 0, 0), .72, (1, 1, 1))
     granite = n.mix(n.math('MULTIPLY', n.math('MULTIPLY', pale, wall), .45), granite, (.72, .68, .63, 1))
+    fresh = n.add('ShaderNodeAttribute', attribute_name='fresh').outputs['Fac']
+    granite = n.mix(n.math('MULTIPLY', fresh, .6), granite, (.80, .70, .56, 1))
     litter = n.mix(fine, (.05, .055, .03, 1), (.15, .12, .08, 1))
     color = n.mix(n.ramp(n.math('ADD', wooded, n.math('MULTIPLY', n.math('SUBTRACT', grain, .5), 1.1)), .42, (0, 0, 0), .58, (1, 1, 1)), granite, litter)
-    surface = n.add('ShaderNodeBsdfDiffuse')
-    n.put(evening(n, color), surface.inputs[0])
-    n.put(n.bump(n.math('ADD', grain, n.math('MULTIPLY', fine, .3)), .55, 7), surface.inputs['Normal'])
+    # Joints, dark with soil and shadow, coming and going with the rock's broad patches; and three
+    # sizes of relief in the normals: plates, joints, grain.
+    # (never whole nets of them, which look like dried mud).
+    joints = n.math('MULTIPLY', fractures(n, .013, (1, 1, .30), .020), n.ramp(n.noise(.014, 5), .53, (0, 0, 0), .62, (1, 1, 1)))
+    color = n.mix(n.math('MULTIPLY', joints, .32), color, (.10, .085, .08, 1))
+    surface = n.add('ShaderNodeBsdfPrincipled')
+    n.put(evening(n, color), surface.inputs['Base Color'])
+    n.put(n.math('SUBTRACT', .88, n.math('MULTIPLY', stains, .38)), surface.inputs['Roughness'])
+    surface.inputs['Specular IOR Level'].default_value = .35
+    relief = n.math('ADD', n.math('ADD', grain, n.math('MULTIPLY', fine, .3)), n.math('MULTIPLY', joints, -.22))
+    n.put(n.bump(relief, .60, 7), surface.inputs['Normal'])
     return haze(n, surface.outputs[0])
 
 
@@ -351,22 +427,28 @@ def conifers():
     import bpy
     n = Nodes('Conifer')
     tint = n.add('ShaderNodeObjectInfo').outputs['Random']
-    surface = n.add('ShaderNodeBsdfDiffuse')
-    n.put(evening(n, n.mix(tint, (.030, .050, .024, 1), (.085, .100, .042, 1))), surface.inputs[0])
-    material = haze(n, surface.outputs[0])
+    needles = evening(n, n.mix(tint, (.022, .038, .020, 1), (.070, .082, .036, 1)))
+    # Light comes through the boughs as well as off them.
+    surface, through, both = n.add('ShaderNodeBsdfDiffuse'), n.add('ShaderNodeBsdfTranslucent'), n.add('ShaderNodeMixShader')
+    n.put(needles, surface.inputs[0])
+    n.put(needles, through.inputs[0])
+    both.inputs[0].default_value = .3
+    n.put(surface.outputs[0], both.inputs[1])
+    n.put(through.outputs[0], both.inputs[2])
+    material = haze(n, both.outputs[0])
     trees = bpy.data.collections.new('Conifers')
-    for seed, (spread, tiers) in enumerate(((.17, 7), (.13, 8), (.21, 6))):
+    for seed, (spread, tiers) in enumerate(((.15, 12), (.115, 14), (.19, 11))):
         rng = np.random.default_rng(seed)
         points, faces = [], []
         for tier in range(tiers):
             t = tier / tiers
-            low, high = .10 + .86 * t, min(1.0, .10 + .86 * t + .30 * (1 - t) + .10)
+            low, high = .10 + .86 * t, min(1.0, .10 + .86 * t + .20 * (1 - t) + .07)
             reach = spread * (1 - t) ** .8 * rng.uniform(.8, 1.15)
-            first, sides = len(points), 9
+            first, sides = len(points), 13
             turn = rng.uniform(0, 1)
             for k in range(sides):
                 angle = (k + turn) / sides * 2 * math.pi
-                out = reach * (1.0 if k % 2 else .62) * rng.uniform(.8, 1.2)
+                out = reach * (1.0 if k % 2 else .45) * rng.uniform(.6, 1.25)
                 points.append((out * math.cos(angle), out * math.sin(angle), low - (.03 if k % 2 else -.02)))
             points.append((rng.normal(0, .006), rng.normal(0, .006), high))
             faces += [(first + k, first + (k + 1) % sides, first + sides) for k in range(sides)]
@@ -422,11 +504,29 @@ def direction(azimuth, elevation):
     return math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)
 
 
-def alpenglow(rgb):
-    """The grade: sunlit rock pushed towards orange-pink, shade left violet."""
-    light = rgb @ np.array([.3, .59, .11])
-    warm = np.clip((rgb[..., 0] - rgb[..., 2] + .10) / .22, 0, 1) * np.clip((light - .30) / .35, 0, 1) * .46
-    return rgb * (1 - warm[..., None]) + warm[..., None] * light[..., None] * np.array([1.34, .84, .70])
+def develop(light, exposure=1.):
+    """Grades linear light into the screen's colours, like a film print: local contrast, a contrast
+    curve around mid grey, a filmic shoulder, then shadows cooled and highlights warmed."""
+    from scipy.ndimage import gaussian_filter
+    luma = np.array([.2126, .7152, .0722], 'f4')
+    light = np.maximum(light, 1e-5) * exposure
+    # Clarity: lifts what differs from its surroundings, at the scale of a buttress and of a crack.
+    stops = np.log2(light @ luma)
+    size = light.shape[1] / 5632 * (1 if light.shape[1] > 3000 else 4)
+    detail = .14 * (stops - gaussian_filter(stops, 46 * size)) + .20 * (stops - gaussian_filter(stops, 5 * size))
+    light = light * 2 ** np.clip(detail, -.8, .55)[..., None]
+    light = .18 * (light / .18) ** 1.06
+    # ACES, as fitted by Stephen Hill: bright colours roll off towards white instead of clipping.
+    into = np.array([[.59719, .35458, .04823], [.07600, .90834, .01566], [.02840, .13383, .83777]], 'f4')
+    back = np.array([[1.60475, -.53108, -.07367], [-.10208, 1.10813, -.00605], [-.00327, -.07276, 1.07602]], 'f4')
+    v = light @ into.T
+    v = (v * (v + .0245786) - .000090537) / (v * (.983729 * v + .4329510) + .238081)
+    v = np.clip(v @ back.T, 0, 1)
+    v = np.where(v <= .0031308, v * 12.92, 1.055 * np.maximum(v, 1e-6) ** (1 / 2.4) - .055)
+    tone = (v @ luma)[..., None]
+    v = tone + (v - tone) * 1.05
+    v = v + (1 - tone) ** 3 * np.array([.035, .022, .085], 'f4') + tone ** 2 * np.array([.018, .004, -.020], 'f4')
+    return np.clip(v, 0, 1)
 
 
 def bleed(rgb, alpha):
@@ -498,17 +598,17 @@ def terrain(part=None, scale=1., samples=24):
     scene = fresh_scene(int(BAKE['width'] * scale), int(BAKE['height'] * scale), samples)
     material = mountain_material()
 
-    def rock(points, wall, wooded, stains):
+    def rock(points, wall, wooded, stains, fresh):
         mesh = add_mesh(scene, points.reshape(-1, 3), quads(*points.shape[:2]), material).data
-        for name, values in (('wall', wall), ('wooded', wooded), ('stains', stains)):
+        for name, values in (('wall', wall), ('wooded', wooded), ('stains', stains), ('fresh', fresh)):
             mesh.attributes.new(name, 'FLOAT', 'POINT').data.foreach_set('value', values.astype('f4').ravel())
-    rock(grid, wall, wooded, stain(grid, wall))
+    rock(grid, wall, wooded, *stain(grid, wall))
     # The rest of the way round, coarser: out of sight, but it throws the evening's shadows.
     rest = ground.polar(np.linspace(last - .5, first + 360.5, 420),
                         np.concatenate([np.arange(CLEAN_ZONE, 3000, 25.), np.arange(3000, 8000, 60.)]))
-    rock(rest, np.zeros(rest.shape[:2]), np.ones(rest.shape[:2]), np.zeros(rest.shape[:2]))
+    rock(rest, np.zeros(rest.shape[:2]), np.ones(rest.shape[:2]), np.zeros(rest.shape[:2]), np.zeros(rest.shape[:2]))
     plant(scene, places, tall)
-    add_light(scene, direction(**SUN), 12., (1., .40, .17), .02, (.28, .30, .85), .40)
+    add_light(scene, direction(**SUN), 13., (1., .47, .24), .012, (.30, .33, .80), .50)
     camera = bpy.data.objects.new('Bake', bpy.data.cameras.new('Bake'))
     scene.collection.objects.link(camera)
     scene.camera = camera
@@ -519,34 +619,30 @@ def terrain(part=None, scale=1., samples=24):
     if part:
         scene.render.use_border = scene.render.use_crop_to_border = True
         scene.render.border_min_x, scene.render.border_max_x, scene.render.border_min_y, scene.render.border_max_y = part
-    name = 'test' if part else 'terrain'
-    scene.render.filepath = at(name + '-raw.png')
-    bpy.ops.render.render(write_still=True)
-    raw = np.asarray(Image.open(at(name + '-raw.png')).convert('RGBA')).astype('f4') / 255
-    rgb, alpha = alpenglow(raw[..., :3]), raw[..., 3]
-    if part:
-        sky = np.array([.95, .60, .70])
-        Image.fromarray(((rgb * alpha[..., None] + sky * (1 - alpha[..., None])).clip(0, 1) * 255).astype('u1')).save(at('test.png'))
-        return
-    grade()
+    render(scene, 'test' if part else 'terrain')
+    grade(part)
 
 
-def grade():
+def grade(part=None):
     """Finishes the terrain's render: the colour, and the evening drawn over the near slope."""
     from PIL import Image
-    raw = np.asarray(Image.open(at('terrain-raw.png')).convert('RGBA')).astype('f4') / 255
-    rgb, alpha = alpenglow(raw[..., :3]), raw[..., 3]
-    rows, columns = alpha.shape
+    light = read_light('test' if part else 'terrain')
+    alpha = light[..., 3]
+    west, east, low, high = part or (0, 1, 0, 1)
     tall = math.tan(math.radians(BAKE['fov'] / 2))
-    azimuth = BAKE['yaw'] + np.degrees(np.arctan(np.linspace(-1, 1, columns) * tall * columns / rows))
-    elevation = BAKE['pitch'] + np.degrees(np.arctan(np.linspace(1, -1, rows) * tall))
+    azimuth = BAKE['yaw'] + np.degrees(np.arctan((np.linspace(west, east, alpha.shape[1]) * 2 - 1) * tall * BAKE['width'] / BAKE['height']))
+    elevation = BAKE['pitch'] + np.degrees(np.arctan((np.linspace(high, low, alpha.shape[0]) * 2 - 1) * tall))
     smooth = lambda t: (lambda c: c * c * (3 - 2 * c))(np.clip(t, 0, 1))
     # Shade climbs the slope that lies behind the quest card, so the eye goes to Half Dome.
     shade = np.outer(smooth((-1.2 - elevation) / 4.6), smooth((102 - azimuth) / 5))[..., None].astype('f4')
-    rgb = rgb * (1 - shade * (1 - np.array([.40, .39, .62], 'f4')))
+    lit = bleed(light[..., :3] / np.maximum(alpha, .02)[..., None], alpha)
+    rgb = develop(lit * (1 - shade * (1 - np.array([.16, .16, .36], 'f4'))), EXPOSURE)
+    if part:
+        rgb = rgb * alpha[..., None] + np.array([.95, .60, .70]) * (1 - alpha[..., None])
+        Image.fromarray((rgb.clip(0, 1) * 255).astype('u1')).save(at('test.png'))
+        return
     # The skyline's coverage goes in the alpha, kept off zero so no colour is lost there.
-    picture = np.dstack([bleed(rgb, alpha), .15 + .85 * alpha])
-    Image.fromarray((picture.clip(0, 1) * 255).astype('u1')).save(at('terrain.png'))
+    Image.fromarray((np.dstack([rgb, .15 + .85 * alpha]).clip(0, 1) * 255).astype('u1')).save(at('terrain.png'))
 
 
 # The shelf, in the figure's scene (kitsuneRig.js: y up, metres). His seat there, his placed matrix,
@@ -564,26 +660,32 @@ def shelf(figure_path, scale=1.):
     from mathutils import Matrix, Vector, noise
     from PIL import Image
     up_z = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # the page's y-up into Blender
-    scene = fresh_scene(*(int(v * scale) for v in SHELF_TEXTURE), 48)
+    scene = fresh_scene(*(int(v * scale) for v in SHELF_TEXTURE), 64)
     n = Nodes('Granite')
-    surface, output = n.add('ShaderNodeBsdfPrincipled'), n.add('ShaderNodeOutputMaterial')
-    surface.inputs['Roughness'].default_value = .78
+    surface, flat, output = n.add('ShaderNodeBsdfDiffuse'), n.add('ShaderNodeEmission'), n.add('ShaderNodeOutputMaterial')
     # Pale granite, blotched warm and cool, with dark lichen gathering in patches and rust where water
-    # has sat. (The finest speckle is the page's own: grain().)
+    # has sat. (The finest speckle and relief are the page's own: grain().)
     rock = n.ramp(n.noise(.8, 6), .34, (.40, .36, .35), .66, (.64, .57, .52))
     lichen = n.math('MULTIPLY', n.ramp(n.noise(5.5, 8), .54, (0, 0, 0), .60, (1, 1, 1)), n.ramp(n.noise(.55, 4), .46, (0, 0, 0), .62, (1, 1, 1)))
     rust = n.ramp(n.noise(1.1, 7), .56, (0, 0, 0), .72, (1, 1, 1))
     rock = n.mix(n.math('MULTIPLY', rust, .35), rock, (.52, .33, .22, 1))
     rock = n.mix(n.math('MULTIPLY', lichen, .62), rock, (.15, .14, .15, 1))
-    n.put(n.mix(1., rock, n.ramp(n.noise(26, 4), .36, (.80, .79, .81), .54, (1, 1, 1)), 'MULTIPLY'), surface.inputs['Base Color'])
-    n.put(n.bump(n.math('ADD', n.noise(2.6, 5), n.math('MULTIPLY', n.noise(17, 6), .08)), .30, .10), surface.inputs['Normal'])
+    joints = n.math('MULTIPLY', fractures(n, .30, (1, 1, 1), .008), n.ramp(n.noise(.6, 4), .50, (0, 0, 0), .60, (1, 1, 1)))
+    hollows = n.ramp(n.noise(3.4, 7), .40, (1, 1, 1), .47, (0, 0, 0))
+    rock = n.mix(n.math('MULTIPLY', joints, .75), rock, (.09, .075, .07, 1))
+    rock = n.mix(n.math('MULTIPLY', hollows, .30), rock, (.22, .18, .17, 1))
+    color = n.mix(1., rock, n.ramp(n.noise(26, 4), .36, (.78, .77, .80), .54, (1, 1, 1)), 'MULTIPLY')
+    relief = n.math('ADD', n.math('ADD', n.noise(2.6, 7), n.math('MULTIPLY', n.noise(17, 6), .14)),
+                    n.math('ADD', n.math('MULTIPLY', joints, -.40), n.math('MULTIPLY', hollows, -.12)))
+    normal = n.bump(relief, .75, .10)
+    n.put(normal, surface.inputs['Normal'])
+    surface.inputs[0].default_value = (1, 1, 1, 1)
     n.put(surface.outputs[0], output.inputs[0])
 
     # One broad sheet of granite, level where he sits, rounding off smoothly at its lip.
     out = Vector((HEADING[0], HEADING[1]))
     across = Vector((-HEADING[1], HEADING[0]))
-    # Rows bunch up towards the lip, where the surface turns.
-    # and columns towards him.
+    # Rows bunch up towards the lip, where the surface turns, and columns towards him.
     u = np.concatenate([np.linspace(-REACH['left'], 6, 230), np.linspace(6, REACH['right'], 60)[1:]])
     v = REACH['out'] - (REACH['near'] + REACH['out']) * np.linspace(0, 1, 90) ** 1.5
     v = np.interp(np.linspace(0, 1, 130), np.linspace(0, 1, 90), v)
@@ -628,10 +730,12 @@ def shelf(figure_path, scale=1.):
         if item.parent is None:
             item.matrix_world = up_z @ Matrix(FIGURE) @ up_z.inverted() @ item.matrix_world
         item.visible_camera = False
+    # The two lights each in their own colour, on white rock, so one render holds how much of each
+    # reaches every spot: the sun in red (pi, so 1 is full on), the open sky in blue.
     toward_sun = Vector((-out.x * .75 + across.x * .62, out.y * .75 - across.y * .62, .26))
-    add_light(scene, toward_sun, 7.5, (1., .43, .22), .03, (.36, .37, .82), .42)
+    add_light(scene, toward_sun, math.pi, (1., 0., 0.), .03, (0., 0., 1.), 1.)
 
-    # The light, straight down onto it: one picture that maps back by position.
+    # Straight down onto it: pictures that map back by position.
     width, depth = REACH['left'] + REACH['right'], REACH['near'] + REACH['out']
     camera = bpy.data.objects.new('Top', bpy.data.cameras.new('Top'))
     scene.collection.objects.link(camera)
@@ -645,29 +749,58 @@ def shelf(figure_path, scale=1.):
     middle = across * (width / 2 - REACH['left']) + out * (REACH['out'] - depth / 2)
     turn = math.atan2(-across.y, across.x)
     camera.matrix_world = Matrix.Translation((SEAT[0] + middle.x, -(SEAT[2] + middle.y), 20)) @ Matrix.Rotation(turn, 4, 'Z')
-    scene.render.filepath = at('shelf-raw.png')
-    bpy.ops.render.render(write_still=True)
-    raw = np.asarray(Image.open(at('shelf-raw.png')).convert('RGBA')).astype('f4') / 255
-    Image.fromarray((bleed(raw[..., :3], raw[..., 3]).clip(0, 1) * 255).astype('u1')).save(at('shelf.png'))
+
+    def save(name, light, encode):
+        Image.fromarray((encode(bleed(light[..., :3], light[..., 3])).clip(0, 1) * 255 + .5).astype('u1')).save(at(name + '.png'))
+    light = render(scene, 'shelf-light')
+    # As square roots, which keeps the shadows' steps fine.
+    save('shelf-light', light, lambda v: np.sqrt(np.maximum(v[..., [0, 2, 1]] * (1, 1, 0), 0)))
+    # Then the rock itself, unlit: its colour, and which way its surface faces.
+    scene.cycles.samples, scene.cycles.use_denoising = 12, False
+    n.put(flat.outputs[0], output.inputs[0])
+    n.put(color, flat.inputs[0])
+    save('shelf-color', render(scene, 'shelf-color'), lambda v: v ** (1 / 2.2))
+    halve, shift = n.add('ShaderNodeVectorMath', operation='SCALE'), n.add('ShaderNodeVectorMath', operation='ADD')
+    n.put(normal, halve.inputs[0])
+    halve.inputs['Scale'].default_value, shift.inputs[1].default_value = .5, (.5, .5, .5)
+    n.put(halve.outputs[0], shift.inputs[0])
+    n.put(shift.outputs[0], flat.inputs[0])
+    # Into the page's axes: its z is Blender's -y.
+    save('shelf-normal', render(scene, 'shelf-normal'), lambda v: np.dstack([v[..., 0], 1 - v[..., 1], v[..., 2]]))
 
 
 def grain():
-    """Granite up close, for tiling over the shelf: mid grey, darker where the mica is."""
+    """Granite up close, for tiling over the shelf: its micro relief (the slope across and along, in
+    red and green) and its speckle (blue: mid grey, dark mica, pale quartz)."""
     from PIL import Image
-    from scipy.ndimage import gaussian_filter
+    from scipy.ndimage import distance_transform_edt, gaussian_filter
+    size = 1024
     rng = np.random.default_rng(12)
-    layer = lambda size: (lambda v: (v - v.mean()) / v.std())(gaussian_filter(rng.normal(size=(512, 512)), size, mode='wrap'))
-    tone = .5 + .055 * layer(1.0) + .05 * layer(2.6) + .035 * layer(9)
-    tone -= .20 * np.clip((layer(1.7) - 1.25) / .5, 0, 1)
-    tone += .12 * np.clip((layer(2.1) - 1.5) / .5, 0, 1)
-    Image.fromarray((np.clip(tone + .5 - tone.mean(), 0, 1) * 255).astype('u1')).save(at('grain.png'))
+    layer = lambda s: (lambda v: (v - v.mean()) / v.std())(gaussian_filter(rng.normal(size=(size, size)), s, mode='wrap'))
+    # Crystals: cells about random seeds, each its own height and shade.
+    seeds = np.ones((size * 3, size * 3), bool)
+    spots = rng.integers(0, size, (5200, 2))
+    shade = np.zeros((size, size))
+    shade[spots[:, 0], spots[:, 1]] = rng.normal(size=len(spots))
+    for i in range(3):
+        for j in range(3):
+            seeds[spots[:, 0] + i * size, spots[:, 1] + j * size] = False
+    nearest = distance_transform_edt(seeds, return_distances=False, return_indices=True)[:, size:2 * size, size:2 * size] % size
+    crystal = shade[nearest[0], nearest[1]]
+    pits = np.clip((layer(5) - 1.3) / .6, 0, 1)
+    relief = gaussian_filter(crystal, 1.0, mode='wrap') * 1.1 + layer(1.5) * .5 + layer(7) * 2.6 + layer(22) * 5 - pits * 5
+    slope = lambda axis: (np.roll(relief, -1, axis) - np.roll(relief, 1, axis)) / 2
+    tone = .5 + .075 * gaussian_filter(crystal, .6, mode='wrap') + .035 * layer(9)
+    tone = tone - .30 * (gaussian_filter((crystal < -1.25).astype(float), .7, mode='wrap')) + .12 * gaussian_filter((crystal > 1.4).astype(float), .7, mode='wrap') - .08 * pits
+    picture = np.dstack([.5 - slope(1) * .20, .5 - slope(0) * .20, tone + .5 - tone.mean()])
+    Image.fromarray((np.clip(picture, 0, 1) * 255 + .5).astype('u1')).save(at('grain.png'))
 
 
 def clouds():
     """Thin evening cloud over a stretch of sky: red how much, green how lit from below."""
     from PIL import Image
-    width, height = 2048, 512
-    across, up = np.meshgrid(np.linspace(-60, 60, width), np.linspace(32, 0, height))
+    width, height = 4096, 1024
+    across, up = np.meshgrid(np.linspace(-45, 45, width), np.linspace(32, 0, height))
 
     def value(x, y, seed):
         table = np.random.default_rng(seed).random((256, 256))
@@ -684,12 +817,16 @@ def clouds():
             x, y, size = x * 2.03 + 7.1, y * 2.03 + 3.7, size / 2
         return total
 
-    bend = layers(across * .08, up * .3, 50, 4)
-    x, y = across * .075 + bend * 1.1, up * .36 - across * .012 + bend * .9
-    body, below = layers(x, y, 3), layers(x + .05, y - .22, 3)
-    amount = np.clip((body - .50) / .22, 0, 1)
-    amount = amount ** 2 * (3 - 2 * amount) * np.clip((up - 3.6) / 3.5, 0, 1) * np.clip((32 - up) / 6, 0, 1)
-    lit = np.clip((body - below) * 4 + .55, 0, 1)
+    # Rows of thin altocumulus, combed out by the wind, their edges torn finer and finer.
+    bend, tear = layers(across * .08, up * .3, 50, 5), layers(across * .5, up * 1.6, 70, 7)
+    x, y = across * .085 + bend * 1.1 + tear * .10, up * .36 - across * .012 + bend * .9 + tear * .16
+    body, below = layers(x, y, 3, 10), layers(x + .05, y - .20, 3, 10)
+    ripple = layers(across * .9 + bend * 5, up * 3.6 + bend * 4, 90, 6)
+    amount = np.clip((body + .13 * (ripple - .5) - .49) / .24, 0, 1) ** 1.35
+    wisps = np.clip((layers(across * .05 + bend, up * 1.3 + across * .05 + bend * 2.4 + tear * .5, 30, 9) - .52) / .3, 0, 1) * .38
+    amount = np.maximum(amount, wisps) * np.clip((up - 3.6) / 3.5, 0, 1) * np.clip((32 - up) / 6, 0, 1)
+    # Lit from underneath, and thickest where it's darkest.
+    lit = np.clip((body - below) * 4.4 + .62 - .30 * np.clip((body - .60) / .2, 0, 1) + .25 * (ripple - .5), 0, 1)
     Image.fromarray((np.dstack([amount, lit, np.zeros_like(lit)]) * 255).astype('u1')).save(at('clouds.png'))
 
 

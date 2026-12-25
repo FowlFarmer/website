@@ -29,6 +29,13 @@ function aim(camera, bearing, pitch) {
   camera.rotation.set(radians(pitch), radians(-bearing), 0, 'YXZ');
 }
 
+// A lens's slight darkening towards the corners.
+const LENS = `uniform vec2 screen;
+  float lens() {
+    vec2 off = gl_FragCoord.xy / screen - 0.5;
+    return 1.0 - 0.55 * dot(off, off) * dot(off, off) * 4.0;
+  }`;
+
 const skyVertex = `
   uniform mat4 toWorld;
   uniform mat4 fromClip;
@@ -39,25 +46,29 @@ const skyVertex = `
     gl_Position = vec4(position.xy, 1.0, 1.0);
   }`;
 // Opposite a setting sun: the Earth's own dusky shadow on the horizon, the pink band over it, then
-// lavender into indigo. Colours are the screen's own (sRGB), written as they are.
+// dusty lilac into blue. Colours are the screen's own (sRGB), written as they are.
 const skyFragment = `
   uniform sampler2D clouds;
   uniform float drift;
   varying vec3 vRay;
   vec3 band(vec3 below, vec3 above, float from, float to, float up) { return mix(below, above, smoothstep(from, to, up)); }
+  LENS
   void main() {
     vec3 ray = normalize(vRay);
     float up = degrees(asin(clamp(ray.y, -1.0, 1.0)));
     float bearing = degrees(atan(ray.x, -ray.z));
-    vec3 color = vec3(0.600, 0.480, 0.710);
-    color = band(color, vec3(0.850, 0.572, 0.729), -0.5, 1.8, up);
-    color = band(color, vec3(0.985, 0.628, 0.675), 1.2, 4.0, up);
-    color = band(color, vec3(0.930, 0.580, 0.733), 3.6, 6.4, up);
-    color = band(color, vec3(0.640, 0.480, 0.790), 5.6, 9.6, up);
-    color = band(color, vec3(0.375, 0.384, 0.730), 8.6, 14.0, up);
-    color = band(color, vec3(0.215, 0.250, 0.560), 13.0, 32.0, up);
-    vec2 cloud = texture2D(clouds, vec2((bearing - ${HALF_DOME.toFixed(1)} + 3.4 + drift) / 120.0 + 0.5, clamp(up / 32.0, 0.004, 0.996))).rg;
-    color = mix(color, mix(vec3(0.588, 0.424, 0.698), vec3(1.0, 0.729, 0.667), cloud.g), cloud.r * 0.85);
+    vec3 color = vec3(0.500, 0.475, 0.615);
+    color = band(color, vec3(0.745, 0.585, 0.665), -0.5, 1.8, up);
+    color = band(color, vec3(0.905, 0.675, 0.665), 1.2, 4.2, up);
+    color = band(color, vec3(0.850, 0.655, 0.705), 3.8, 7.0, up);
+    color = band(color, vec3(0.640, 0.575, 0.725), 6.0, 10.4, up);
+    color = band(color, vec3(0.430, 0.485, 0.700), 9.0, 15.0, up);
+    color = band(color, vec3(0.200, 0.285, 0.520), 13.0, 32.0, up);
+    vec2 cloud = texture2D(clouds, vec2((bearing - ${HALF_DOME.toFixed(1)} + 3.4 + drift) / 90.0 + 0.5, clamp(up / 32.0, 0.004, 0.996))).rg;
+    // Clouds: violet in their own shade, lit from below in orange near the horizon, pink higher up.
+    vec3 underlit = mix(vec3(0.985, 0.740, 0.610), vec3(0.950, 0.720, 0.725), smoothstep(5.0, 16.0, up));
+    color = mix(color, mix(vec3(0.465, 0.415, 0.585), underlit, cloud.g), cloud.r * 0.88);
+    color *= lens();
     // A grain finer than the screen's own steps of colour, so the gradient doesn't band.
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     gl_FragColor = vec4(color + (grain - 0.5) / 255.0, 1.0);
@@ -74,6 +85,7 @@ const terrainVertex = `
 const terrainFragment = `
   uniform sampler2D light;
   varying vec4 vBaked;
+  LENS
   uniform float below;
   uniform float glow;
   void main() {
@@ -82,8 +94,9 @@ const terrainFragment = `
     vec3 color = baked.rgb;
     // The alpenglow: sunlit rock (the warm part of the picture) deepening from gold.
     float sunlit = smoothstep(0.02, 0.28, color.r - color.b);
-    color *= mix(vec3(1.0), mix(vec3(1.05, 1.07, 0.92), vec3(1.07, 0.95, 0.96), glow), sunlit);
+    color *= mix(vec3(1.0), mix(vec3(1.02, 1.04, 0.95), vec3(1.03, 0.97, 0.96), glow), sunlit);
     // How much of this is mountain, not the sky behind its trees (kept off zero in the file).
+    color *= lens();
     gl_FragColor = vec4(color, clamp((baked.a - 0.15) / 0.85, 0.0, 1.0));
   }`;
 
@@ -93,7 +106,14 @@ export function createYosemiteBackdrop({ terrain, light, clouds, anisotropy = 1,
   [light, clouds].forEach((texture) => { texture.colorSpace = THREE.NoColorSpace; });
   light.anisotropy = Math.min(anisotropy, 4);
 
+  const screen = new THREE.Vector2(1, 1);
   const scene = new THREE.Scene();
+  // Whatever it's drawn into: the screen, or a buffer while it fades in.
+  scene.onBeforeRender = (renderer) => {
+    const target = renderer.getRenderTarget();
+    if (target) screen.set(target.width, target.height);
+    else renderer.getDrawingBufferSize(screen);
+  };
   const camera = new THREE.PerspectiveCamera(FOV, 1, 40, 20000);
   const baked = new THREE.PerspectiveCamera(BAKE.fov, BAKE.width / BAKE.height, 10, 30000);
   aim(baked, BAKE.yaw, BAKE.pitch);
@@ -102,9 +122,9 @@ export function createYosemiteBackdrop({ terrain, light, clouds, anisotropy = 1,
   const sky = new THREE.Mesh(
     new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)),
     new THREE.ShaderMaterial({
-      uniforms: { clouds: { value: clouds }, drift: { value: 0 }, toWorld: { value: camera.matrixWorld }, fromClip: { value: camera.projectionMatrixInverse } },
+      uniforms: { screen: { value: screen }, clouds: { value: clouds }, drift: { value: 0 }, toWorld: { value: camera.matrixWorld }, fromClip: { value: camera.projectionMatrixInverse } },
       vertexShader: skyVertex,
-      fragmentShader: skyFragment,
+      fragmentShader: skyFragment.replace('LENS', LENS),
       depthWrite: false,
       depthTest: false,
       transparent: true,
@@ -115,9 +135,9 @@ export function createYosemiteBackdrop({ terrain, light, clouds, anisotropy = 1,
   // Behind the terrain, whose treetops let it through.
   sky.renderOrder = -1;
   const ground = new THREE.ShaderMaterial({
-    uniforms: { light: { value: light }, below: { value: 0 }, glow: { value: 1 }, bake: { value: new THREE.Matrix4().multiplyMatrices(baked.projectionMatrix, baked.matrixWorldInverse) } },
+    uniforms: { screen: { value: screen }, light: { value: light }, below: { value: 0 }, glow: { value: 1 }, bake: { value: new THREE.Matrix4().multiplyMatrices(baked.projectionMatrix, baked.matrixWorldInverse) } },
     vertexShader: terrainVertex,
-    fragmentShader: terrainFragment,
+    fragmentShader: terrainFragment.replace('LENS', LENS),
     transparent: true,
     toneMapped: false,
     side: THREE.DoubleSide,

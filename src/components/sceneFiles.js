@@ -1,6 +1,6 @@
 import { reportProgress, setStage } from '../bootLoader.js';
 import { SEATED_KITSUNE_URLS } from './experience/kitsuneFiles.js';
-import { YOSEMITE_GRAIN_URL, YOSEMITE_SHELF_URL, yosemiteShelfLightUrl, yosemiteUrls } from './scene/yosemiteFiles.js';
+import { YOSEMITE_SHELF_URL, yosemiteShelfUrls, yosemiteUrls } from './scene/yosemiteFiles.js';
 
 // The 3D scene's files, downloaded apart from the scene itself: they start with the page (beside
 // the still backdrop), keep going if the page settles for 3D off (SceneBackground.jsx decides, from
@@ -20,11 +20,16 @@ const EXPECTED_BYTES = {
   '/models/lawson/dawn-environment.hdr': 371346,
   '/models/kitsune/keria.glb': 2107476,
   '/models/kitsune/tail.glb': 29504,
-  '/models/yosemite/clouds.webp': 61374,
-  '/models/yosemite/grain.webp': 53602,
-  '/models/yosemite/shelf-mobile.webp': 85852,
+  '/models/yosemite/clouds-mobile.webp': 113304,
+  '/models/yosemite/clouds.webp': 285136,
+  '/models/yosemite/grain.webp': 183260,
+  '/models/yosemite/shelf-color-mobile.webp': 92218,
+  '/models/yosemite/shelf-color.webp': 278300,
+  '/models/yosemite/shelf-light-mobile.webp': 108298,
+  '/models/yosemite/shelf-light.webp': 430586,
+  '/models/yosemite/shelf-normal-mobile.webp': 159964,
+  '/models/yosemite/shelf-normal.webp': 368374,
   '/models/yosemite/shelf.glb': 115976,
-  '/models/yosemite/shelf.webp': 248376,
   '/models/yosemite/terrain-mobile.webp': 189750,
   '/models/yosemite/terrain.glb': 214796,
   '/models/yosemite/terrain.webp': 548372,
@@ -46,7 +51,7 @@ export function sceneFileUrls({ mobile, rider = '512' }) {
     '/models/lawson/lawson-mobile.glb',
     `/models/cherry-blossom/bicycle-rider-${rider}.glb`,
     '/models/lawson/dawn-environment.hdr',
-    ...SEATED_KITSUNE_URLS, YOSEMITE_SHELF_URL, YOSEMITE_GRAIN_URL, yosemiteShelfLightUrl(mobile), ...Object.values(yosemiteUrls(mobile)),
+    ...SEATED_KITSUNE_URLS, YOSEMITE_SHELF_URL, ...yosemiteShelfUrls(mobile), ...Object.values(yosemiteUrls(mobile)),
   ];
 }
 

@@ -1,7 +1,7 @@
 // Packs what build-yosemite.py made into public/models/yosemite: the terrain and shelf meshes
 // (simplified, quantized, meshopt), their baked pictures and the clouds (WebP), and the camera the
 // light was baked from.  node scripts/assets/optimize-yosemite.mjs WORK [terrain triangles]
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions';
@@ -76,19 +76,23 @@ await pack('shelf', slab, slabKept, await read('shelf.uvs', Float32Array));
 
 const CROP = 0.72;
 const bake = JSON.parse(await readFile(path.join(work, 'bake.json')));
-const picture = (from, to, width, quality) => sharp(path.join(work, from)).resize({ width }).webp({ quality, effort: 6 }).toFile(path.join(out, to));
+const picture = (from, to, width, quality) => sharp(path.join(work, from)).resize({ width }).webp({ quality, effort: 6, smartSubsample: true }).toFile(path.join(out, to));
 await Promise.all([
   // Wide screens never look below CROP of the picture, so theirs is cut there and kept sharp; an
   // upright phone sees all of it.
   sharp(path.join(work, 'terrain.png')).extract({ left: 0, top: 0, width: bake.width, height: Math.round(bake.height * CROP) })
     .webp({ quality: 80, alphaQuality: 90, effort: 6 }).toFile(path.join(out, 'terrain.webp')),
   picture('terrain.png', 'terrain-mobile.webp', 3072, 74),
-  picture('shelf.png', 'shelf.webp', 3072, 80),
-  picture('shelf.png', 'shelf-mobile.webp', 1536, 78),
-  picture('grain.png', 'grain.webp', 512, 80),
-  picture('clouds.png', 'clouds.webp', 1024, 88),
+  // The maps' channels are measurements, not colours: smartSubsample keeps them from bleeding.
+  ...['color', 'light', 'normal'].flatMap((map) => [
+    picture(`shelf-${map}.png`, `shelf-${map}.webp`, map === 'normal' ? 2048 : 3072, map === 'normal' ? 82 : 78),
+    picture(`shelf-${map}.png`, `shelf-${map}-mobile.webp`, 1536, 76),
+  ]),
+  picture('grain.png', 'grain.webp', 1024, 72),
+  picture('clouds.png', 'clouds.webp', 4096, 74),
+  picture('clouds.png', 'clouds-mobile.webp', 2048, 74),
 ]);
 await writeFile(new URL('../../src/components/scene/yosemiteBake.json', import.meta.url), `${JSON.stringify({ ...bake, crop: CROP })}\n`);
-for (const file of ['terrain.glb', 'shelf.glb', 'terrain.webp', 'terrain-mobile.webp', 'shelf.webp', 'shelf-mobile.webp', 'grain.webp', 'clouds.webp']) {
+for (const file of await readdir(out)) {
   console.log(file, ((await stat(path.join(out, file))).size / 1024).toFixed(0), 'KB');
 }
