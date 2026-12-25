@@ -35,7 +35,7 @@ CLEAN_ZONE = 420
 # optimize-yosemite.mjs passes it on to the page (yosemiteBackdrop.js) in yosemite.json.
 BAKE = dict(yaw=101.0, pitch=-4.5, fov=36.0, width=5632, height=2816)
 SUN = dict(azimuth=257.0, elevation=6.0)
-EXPOSURE = .80
+EXPOSURE = .96
 TILE = ('https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_YosemiteNP_2019_D19/TIFF/'
         'USGS_1M_11_x27y{}_CA_YosemiteNP_2019_D19.tif')
 WINDOW = (270300, 4176000, 277600, 4182900)
@@ -427,6 +427,13 @@ def mountain_material():
     granite = n.mix(n.math('MULTIPLY', n.math('MULTIPLY', pale, wall), .45), granite, (.72, .68, .63, 1))
     fresh = n.add('ShaderNodeAttribute', attribute_name='fresh').outputs['Fac']
     granite = n.mix(n.math('MULTIPLY', fresh, .6), granite, (.80, .70, .56, 1))
+    # Off the walls the rock is broken up by soil, dry grass and scrub, in patches of every size.
+    scrub = n.add('ShaderNodeAttribute', attribute_name='scrub').outputs['Fac']
+    patches = n.math('ADD', n.math('MULTIPLY', n.noise(.022, 10), .62), n.math('MULTIPLY', n.noise(.13, 8), .38))
+    ground = n.mix(n.ramp(n.noise(.045, 7), .38, (0, 0, 0), .62, (1, 1, 1)), (.075, .080, .040, 1), (.215, .160, .095, 1))
+    ground = n.mix(.6, ground, n.ramp(fine, .30, (.45, .45, .45), .68, (1.2, 1.2, 1.2)), 'MULTIPLY')
+    cover = n.ramp(n.math('ADD', patches, n.math('MULTIPLY', n.math('SUBTRACT', scrub, .5), .34)), .44, (0, 0, 0), .54, (1, 1, 1))
+    granite = n.mix(n.math('MULTIPLY', cover, n.ramp(scrub, .02, (0, 0, 0), .25, (1, 1, 1))), granite, ground)
     litter = n.mix(fine, (.05, .055, .03, 1), (.15, .12, .08, 1))
     color = n.mix(n.ramp(n.math('ADD', wooded, n.math('MULTIPLY', n.math('SUBTRACT', grain, .5), 1.1)), .42, (0, 0, 0), .58, (1, 1, 1)), granite, litter)
     # Joints, dark with soil and shadow, coming and going with the rock's broad patches; and three
@@ -443,8 +450,10 @@ def mountain_material():
     return haze(n, surface.outputs[0])
 
 
-def conifers():
-    """Three rough conifers a metre tall: ragged skirts of boughs, narrowing to a tip."""
+def trees():
+    """The forest's plants, a metre tall, as two collections. Trees: three firs (ragged skirts of
+    boughs, narrowing to a tip) and three open-crowned pines (clumps of needles about a bare trunk).
+    Shrubs: low, lumpy clumps."""
     import bpy
     n = Nodes('Conifer')
     tint = n.add('ShaderNodeObjectInfo').outputs['Random']
@@ -457,7 +466,49 @@ def conifers():
     n.put(surface.outputs[0], both.inputs[1])
     n.put(through.outputs[0], both.inputs[2])
     material = haze(n, both.outputs[0])
-    trees = bpy.data.collections.new('Conifers')
+    trees, shrubs = bpy.data.collections.new('Trees'), bpy.data.collections.new('Shrubs')
+
+    def keep(points, faces, into):
+        mesh = bpy.data.meshes.new('Plant')
+        mesh.from_pydata([tuple(p) for p in points], [], [tuple(int(i) for i in f) for f in faces])
+        mesh.materials.append(material)
+        into.objects.link(bpy.data.objects.new('Plant', mesh))
+
+    # A clump: an icosahedron, split once, every corner pushed in or out at random.
+    g = (1 + 5 ** .5) / 2
+    corners = [(-1, g, 0), (1, g, 0), (-1, -g, 0), (1, -g, 0), (0, -1, g), (0, 1, g), (0, -1, -g), (0, 1, -g), (g, 0, -1), (g, 0, 1), (-g, 0, -1), (-g, 0, 1)]
+    sides20 = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+               (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
+
+    def clumps(rng, blobs):
+        points, faces = [], []
+        for middle, size in blobs:
+            ball, split, tris = [np.array(c, float) for c in corners], {}, []
+
+            def between(i, j):
+                key = (min(i, j), max(i, j))
+                if key not in split:
+                    ball.append(ball[i] + ball[j])
+                    split[key] = len(ball) - 1
+                return split[key]
+            for a, b, c in sides20:
+                ab, bc, ca = between(a, b), between(b, c), between(c, a)
+                tris += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
+            first = len(points)
+            points += [np.array(middle) + v / np.linalg.norm(v) * np.array(size) * rng.uniform(.55, 1.25) for v in ball]
+            faces += [(a + first, b + first, c + first) for a, b, c in tris]
+        return points, faces
+    for seed in range(3):
+        rng = np.random.default_rng(40 + seed)
+        blobs = [((0, 0, .3), (.012, .012, .34))]
+        for k in range(15):
+            h = rng.uniform(.34, .95)
+            out, turn = (.17 + .05 * seed / 2) * math.sin(math.pi * min(1, (1.04 - h) / .62)) * rng.uniform(.2, 1), rng.uniform(0, 6.283)
+            wide = rng.uniform(.055, .10) * (1.25 - .6 * h)
+            blobs.append(((out * math.cos(turn), out * math.sin(turn), h), (wide, wide, wide * .55)))
+        keep(*clumps(rng, blobs), trees)
+        rng = np.random.default_rng(60 + seed)
+        keep(*clumps(rng, [((rng.normal(0, .5), rng.normal(0, .5), rng.uniform(.2, .5)), (.5, .5, .42)) for k in range(4)]), shrubs)
     for seed, (spread, tiers) in enumerate(((.15, 12), (.115, 14), (.19, 11))):
         rng = np.random.default_rng(seed)
         points, faces = [], []
@@ -473,15 +524,12 @@ def conifers():
                 points.append((out * math.cos(angle), out * math.sin(angle), low - (.03 if k % 2 else -.02)))
             points.append((rng.normal(0, .006), rng.normal(0, .006), high))
             faces += [(first + k, first + (k + 1) % sides, first + sides) for k in range(sides)]
-        mesh = bpy.data.meshes.new('Conifer')
-        mesh.from_pydata(points, [], faces)
-        mesh.materials.append(material)
-        trees.objects.link(bpy.data.objects.new('Conifer', mesh))
-    return trees
+        keep(points, faces, trees)
+    return trees, shrubs
 
 
-def plant(scene, places, heights):
-    """An instanced conifer at each of `places`."""
+def plant(scene, places, heights, plants):
+    """One of `plants`, instanced, at each of `places`."""
     import bpy
     mesh = bpy.data.meshes.new('Forest')
     mesh.vertices.add(len(places))
@@ -495,7 +543,7 @@ def plant(scene, places, heights):
     add = tree.nodes.new
     start, end, points, put = add('NodeGroupInput'), add('NodeGroupOutput'), add('GeometryNodeMeshToPoints'), add('GeometryNodeInstanceOnPoints')
     kinds, tall, spin = add('GeometryNodeCollectionInfo'), add('GeometryNodeInputNamedAttribute'), add('FunctionNodeRandomValue')
-    kinds.inputs['Collection'].default_value = conifers()
+    kinds.inputs['Collection'].default_value = plants
     kinds.inputs['Separate Children'].default_value = True
     kinds.inputs['Reset Children'].default_value = True
     tall.data_type, tall.inputs['Name'].default_value = 'FLOAT', 'tall'
@@ -530,7 +578,8 @@ def develop(light, exposure=1.):
     curve around mid grey, a filmic shoulder, then shadows cooled and highlights warmed."""
     from scipy.ndimage import gaussian_filter
     luma = np.array([.2126, .7152, .0722], 'f4')
-    light = np.maximum(light, 1e-5) * exposure
+    # White balance first: granite is grey, so its warmth should be the sun's alone.
+    light = np.maximum(light * np.array([.98, .99, 1.09], 'f4'), 1e-5) * exposure
     # Clarity: lifts what differs from its surroundings, at the scale of a buttress and of a crack.
     stops = np.log2(light @ luma)
     size = light.shape[1] / 5632 * (1 if light.shape[1] > 3000 else 4)
@@ -546,7 +595,7 @@ def develop(light, exposure=1.):
     v = np.where(v <= .0031308, v * 12.92, 1.055 * np.maximum(v, 1e-6) ** (1 / 2.4) - .055)
     tone = (v @ luma)[..., None]
     v = tone + (v - tone) * 1.05
-    v = v + (1 - tone) ** 3 * np.array([.035, .022, .085], 'f4') + tone ** 2 * np.array([.018, .004, -.020], 'f4')
+    v = v + (1 - tone) ** 3 * np.array([.045, .040, .085], 'f4') + tone ** 2 * np.array([.018, .004, -.020], 'f4')
     return np.clip(v, 0, 1)
 
 
@@ -576,6 +625,8 @@ def terrain(part=None, scale=1., samples=24):
     up = normals(grid)[..., 2]
     wooded = woods(*np.moveaxis(grid, -1, 0), up) * (1 - wall)
 
+    # Scrub and soil hold wherever it isn't steep, and give out towards the bare high domes.
+    scrub = np.clip((up - .62) / .26, 0, 1) * (1 - wall) * (1 - .75 * np.clip((grid[..., 2] - 230) / 200, 0, 1))
     # A forest: spots at random over the ground, kept where it's wooded and the eye can see them.
     rng = np.random.default_rng(5)
     count = int(2600000 * (last - first) / (right - left))
@@ -595,7 +646,9 @@ def terrain(part=None, scale=1., samples=24):
     keep = canopy & (rng.random(count) < wooded[row, column] * .95 + .012 * ((up[row, column] > .75) & (grid[row, column, 2] < 300)))
     places = grid[row, column][keep] - np.array([0, 0, 1.], 'f4')
     tall = tall[keep] * np.where(places[:, 2] > 250, .6, 1)
-    print('trees', len(places), flush=True)
+    bushes = canopy & ~keep & (rng.random(count) < .55 * scrub[row, column]) & (spots_r < 5200)
+    shrubs, low = grid[row, column][bushes] - np.array([0, 0, .3], 'f4'), rng.uniform(1.5, 5.5, count)[bushes]
+    print('trees', len(places), 'shrubs', len(shrubs), flush=True)
 
     if not part:
         # For the page: the same surface on a coarser grid, without what no view can see, and lifted
@@ -619,16 +672,18 @@ def terrain(part=None, scale=1., samples=24):
     scene = fresh_scene(int(BAKE['width'] * scale), int(BAKE['height'] * scale), samples)
     material = mountain_material()
 
-    def rock(points, wall, wooded, stains, fresh):
+    def rock(points, wall, wooded, stains, fresh, scrub):
         mesh = add_mesh(scene, points.reshape(-1, 3), quads(*points.shape[:2]), material).data
-        for name, values in (('wall', wall), ('wooded', wooded), ('stains', stains), ('fresh', fresh)):
+        for name, values in (('wall', wall), ('wooded', wooded), ('stains', stains), ('fresh', fresh), ('scrub', scrub)):
             mesh.attributes.new(name, 'FLOAT', 'POINT').data.foreach_set('value', values.astype('f4').ravel())
-    rock(grid, wall, wooded, *stain(grid, wall))
+    rock(grid, wall, wooded, *stain(grid, wall), scrub)
     # The rest of the way round, coarser: out of sight, but it throws the evening's shadows.
     rest = ground.polar(np.linspace(last - .5, first + 360.5, 420),
                         np.concatenate([np.arange(CLEAN_ZONE, 3000, 25.), np.arange(3000, 8000, 60.)]))
-    rock(rest, np.zeros(rest.shape[:2]), np.ones(rest.shape[:2]), np.zeros(rest.shape[:2]), np.zeros(rest.shape[:2]))
-    plant(scene, places, tall)
+    rock(rest, np.zeros(rest.shape[:2]), np.ones(rest.shape[:2]), np.zeros(rest.shape[:2]), np.zeros(rest.shape[:2]), np.ones(rest.shape[:2]))
+    firs, bush = trees()
+    plant(scene, places, tall, firs)
+    plant(scene, shrubs, low, bush)
     add_light(scene, direction(**SUN), 13., (1., .47, .24), .012, (.30, .33, .80), .50)
     camera = bpy.data.objects.new('Bake', bpy.data.cameras.new('Bake'))
     scene.collection.objects.link(camera)
@@ -657,7 +712,7 @@ def grade(part=None):
     # Shade climbs the slope that lies behind the quest card, so the eye goes to Half Dome.
     shade = np.outer(smooth((-1.2 - elevation) / 4.6), smooth((102 - azimuth) / 5))[..., None].astype('f4')
     lit = bleed(light[..., :3] / np.maximum(alpha, .02)[..., None], alpha)
-    rgb = develop(lit * (1 - shade * (1 - np.array([.16, .16, .36], 'f4'))), EXPOSURE)
+    rgb = develop(lit * (1 - shade * (1 - np.array([.38, .38, .48], 'f4'))), EXPOSURE)
     if part:
         rgb = rgb * alpha[..., None] + np.array([.95, .60, .70]) * (1 - alpha[..., None])
         Image.fromarray((rgb.clip(0, 1) * 255).astype('u1')).save(at('test.png'))
