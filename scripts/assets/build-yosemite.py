@@ -226,11 +226,32 @@ def quads(rows, cols):
     return np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)
 
 
+def use_graphics_chip(scene):
+    """Renders on the graphics chip where there is one (a Mac's, or an NVIDIA card), else the processor."""
+    import bpy
+    settings = bpy.context.preferences.addons['cycles'].preferences
+    for kind in ('METAL', 'OPTIX', 'CUDA'):
+        try:
+            settings.compute_device_type = kind
+        except TypeError:
+            continue
+        settings.get_devices()
+        found = [device for device in settings.devices if device.type == kind]
+        for device in settings.devices:
+            device.use = device.type == kind
+        if found:
+            scene.cycles.device = 'GPU'
+            print('rendering on', found[0].name, flush=True)
+            return
+    print('rendering on the processor', flush=True)
+
+
 def fresh_scene(width, height, samples):
     import bpy
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
+    use_graphics_chip(scene)
     scene.cycles.samples = samples
     scene.cycles.max_bounces = 5
     scene.cycles.diffuse_bounces = 4
