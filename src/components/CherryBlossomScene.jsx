@@ -561,6 +561,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let yosemite = null;
     let yosemiteFade = null;
     let yosemiteSettled = false;
+    let yosemiteGlow = 0;
     const loadYosemite = async () => {
       const urls = yosemiteUrls(mobileLayout);
       try {
@@ -570,7 +571,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           fromDownloads(urls.light).then(() => textures.loadAsync(urls.light)),
           fromDownloads(urls.clouds).then(() => textures.loadAsync(urls.clouds)),
         ]);
-        const built = createYosemiteBackdrop({ terrain, light, clouds, anisotropy: maxAnisotropy });
+        const built = createYosemiteBackdrop({ terrain, light, clouds, anisotropy: maxAnisotropy, mobile: mobileLayout });
         if (disposed) {
           built.dispose();
           return;
@@ -987,10 +988,12 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         profiler.begin('sky');
         const yosemiteShown = yosemiteAlpha();
         if (yosemiteShown > 0) {
+          // The alpenglow deepens over the first seconds on the page.
+          if (kitsuneAlpha > 0) yosemiteGlow = Math.min(1, yosemiteGlow + Math.min(windDt, 0.05) / 7);
           // The phone's slow yaw stands in for the pointer.
           const swayX = mobileLayout ? (reduceMotion ? 0 : Math.sin((motionTime * Math.PI * 2) / MOBILE_YAW_PERIOD)) : reduceMotion ? 0 : pointer.x;
-          yosemite.update(swayX, mobileLayout ? scrollPitch : reduceMotion ? 0 : pointer.y, motionTime);
-        }
+          yosemite.update(swayX, mobileLayout ? scrollPitch : reduceMotion ? 0 : pointer.y, motionTime, reduceMotion ? 1 : yosemiteGlow);
+        } else yosemiteGlow = 0;
         if (yosemiteShown >= 1) renderer.render(yosemite.scene, yosemite.camera);
         else {
           renderer.render(scene, camera);

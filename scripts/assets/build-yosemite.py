@@ -31,8 +31,8 @@ VIEWPOINT = (37.75623, -119.59290, 2113 + 2.4)  # latitude, longitude, eye heigh
 CLEAN_ZONE = 420
 # The camera the light is baked from: wide enough for every screen shape and the mouse's turn.
 # optimize-yosemite.mjs passes it on to the page (yosemiteBackdrop.js) in yosemite.json.
-BAKE = dict(yaw=101.0, pitch=-4.5, fov=36.0, width=4096, height=2048)
-SUN = dict(azimuth=268.0, elevation=5.0)
+BAKE = dict(yaw=101.0, pitch=-4.5, fov=36.0, width=5632, height=2816)
+SUN = dict(azimuth=257.0, elevation=6.0)
 TILE = ('https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_YosemiteNP_2019_D19/TIFF/'
         'USGS_1M_11_x27y{}_CA_YosemiteNP_2019_D19.tif')
 WINDOW = (270300, 4176000, 277600, 4182900)
@@ -90,15 +90,102 @@ class Ground:
         z[out] = map_coordinates(self.far, [(fy - self.y0) * 256, (fx - self.x0) * 256], order=1, mode='nearest')
         return z
 
-    def polar(self, azimuths, distances, smooth=None):
+    def relax_walls(self):
+        """The lidar looks straight down, so on a cliff it is a few stray points joined by streaks.
+        Smooths those (steeper than about 55 degrees); carve() gives them their rock back."""
         from scipy.ndimage import gaussian_filter
-        a, r = np.radians(azimuths)[None, :], distances[:, None]
+        soft = gaussian_filter(self.near, 5)
+        gy, gx = np.gradient(gaussian_filter(self.near, 2))
+        wall = gaussian_filter(np.clip((np.hypot(gx, gy) - 1.1) / .8, 0, 1), 3)
+        self.near += wall * (soft - self.near)
+
+    def polar(self, azimuths, distances):
+        """The surface, eye at the origin (x east, y north, z up). `distances` may differ by column."""
+        a, r = np.radians(azimuths)[None, :], distances if distances.ndim == 2 else distances[:, None]
         x, y = r * np.sin(a), r * np.cos(a)
         z = self((x + self.eye[0]).ravel(), (y + self.eye[1]).ravel()).reshape(x.shape) - VIEWPOINT[2]
-        if smooth:
-            z = gaussian_filter(z, smooth)
         # The Earth's curve, less what the air bends back.
         return np.stack([x, y, z - r ** 2 / (2 * 6371000 * 1.16)], -1).astype('f4')
+
+    def as_seen(self, azimuths, rows, farthest=13500):
+        """The surface with its rows spread evenly over what the eye sees of it, so a cliff gets as
+        many as it is tall on screen, and ground hidden behind a ridge gets few."""
+        from scipy.ndimage import gaussian_filter1d, zoom
+        coarse = azimuths[::4]
+        r = np.concatenate([np.arange(CLEAN_ZONE, 7000, 3.), np.arange(7000, farthest, 12.)])
+        p = self.polar(coarse, r)
+        rise = np.degrees(np.arctan2(p[..., 2], r[:, None]))
+        hidden = rise < np.maximum.accumulate(rise, 0) - .4
+        step = np.hypot(np.diff(rise, axis=0), np.diff(np.log(r))[:, None] * 1.2)
+        step = gaussian_filter1d(gaussian_filter1d(step * np.where(hidden[1:], .12, 1), 3, axis=0), 2.5, axis=1)
+        length = np.vstack([np.zeros(len(coarse)), np.cumsum(step, 0)])
+        length /= length[-1]
+        even = np.linspace(0, 1, rows)
+        d = np.stack([np.interp(even, length[:, i], r) for i in range(len(coarse))], 1)
+        across = np.arange(len(azimuths)) / 4
+        i = np.minimum(across.astype(int), len(coarse) - 2)
+        f = np.minimum(across - i, 1.)
+        return self.polar(azimuths, d[:, i] * (1 - f) + d[:, i + 1] * f)
+
+
+def noise3(x, y, z, seed):
+    """Smooth value noise, 0 to 1."""
+    table = np.random.default_rng(seed).random(1 << 16).astype('f4')
+    i, j, k = (np.floor(v).astype('i8') for v in (x, y, z))
+    f, g, h = ((v - n).astype('f4') for v, n in ((x, i), (y, j), (z, k)))
+    f, g, h = (t * t * (3 - 2 * t) for t in (f, g, h))
+    total = 0
+    for di, wi in ((0, 1 - f), (1, f)):
+        for dj, wj in ((0, 1 - g), (1, g)):
+            for dk, wk in ((0, 1 - h), (1, h)):
+                total = total + wi * wj * wk * table[((i + di) * 73856093 ^ (j + dj) * 19349663 ^ (k + dk) * 83492791) & 0xffff]
+    return total
+
+
+def fractal3(x, y, z, seed, octaves=4):
+    total, size = 0, .5
+    for octave in range(octaves):
+        total = total + size * noise3(x, y, z, seed + octave)
+        x, y, z, size = x * 2.03 + 5.2, y * 2.03 + 1.3, z * 2.03 + 8.7, size / 2
+    return total / (1 - .5 ** octaves)
+
+
+def stain(grid, wall):
+    """Where water runs down the walls and blackens them: long upright streaks, in curtains."""
+    x, y, z = np.moveaxis(grid, -1, 0)
+    streak = fractal3(x / 15, y / 15, z / 900, 71, 3)
+    curtain = fractal3(x / 170, y / 170, z / 420, 81, 3)
+    return np.minimum(wall * 1.8, 1) * np.clip((streak + .75 * (curtain - .5) - .52) / .12, 0, 1)
+
+
+def normals(grid):
+    n = np.cross(np.gradient(grid, axis=1), np.gradient(grid, axis=0))
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+    return n * np.where(n[..., 2:] < 0, -1, 1)
+
+
+def carve(grid):
+    """Gives the cliffs their granite: sheets that have flaked off in steps with arching edges, and
+    the long upright cracks between them. Returns the carved surface and how much of a wall it is."""
+    from scipy.ndimage import gaussian_filter
+    n = np.stack([gaussian_filter(c, 2.5) for c in np.moveaxis(normals(grid), -1, 0)], -1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    wall = np.clip((.66 - n[..., 2]) / .26, 0, 1)
+    x, y, z = np.moveaxis(grid, -1, 0)
+    bend = fractal3(x / 190, y / 190, z / 260, 11, 3) - .5
+    # Sheets: a slow noise cut into terraces, each a flat plate with a sharp lip.
+    sheet = fractal3(x / 170 + bend, y / 170, z / 330 + bend * 1.4, 21, 3) * 9
+    plate = np.floor(sheet) + np.clip((sheet % 1 - .86) / .14, 0, 1)
+    # Cracks: the creases of a noise stretched up the wall, at two sizes, and coming and going.
+    def crack(size, tall, seed, sharp):
+        v = noise3(x / size + bend * 2.2, y / size, z / tall, seed)
+        there = np.clip((noise3(x / 130, y / 130, z / 170, seed + 7) - .38) / .3, 0, 1)
+        return np.clip(1 - np.abs(v - .5) * sharp, 0, 1) ** 1.5 * there
+    relief = 4.2 * plate - 15 * crack(120, 1100, 31, 26) - 6 * crack(46, 420, 33, 16)
+    relief += 5 * (fractal3(x / 45, y / 45, z / 60, 41, 4) - .5)
+    flat = np.stack([n[..., 0], n[..., 1], np.zeros_like(wall)], -1)
+    flat /= np.maximum(np.linalg.norm(flat, axis=-1, keepdims=True), 1e-6)
+    return grid + (flat * (wall * (relief - 15))[..., None]).astype('f4'), wall
 
 
 def quads(rows, cols):
@@ -210,42 +297,122 @@ class Nodes:
         return node.outputs[0]
 
 
-def mountain_material():
-    n = Nodes('Mountains')
-    normal, place = n.add('ShaderNodeSeparateXYZ'), n.add('ShaderNodeSeparateXYZ')
-    n.put(n.position.outputs['Normal'], normal.inputs[0])
+def haze(n, surface):
+    """Air in front of `surface`: thicker with distance, and lower in the valley."""
+    place = n.add('ShaderNodeSeparateXYZ')
     n.put(n.position.outputs['Position'], place.inputs[0])
-    height = place.outputs[2]
-    streaks, patches, fine = n.noise(.03, 8, (1, 1, .07)), n.noise(.004, 6), n.noise(.06, 6)
-    rock = n.mix(n.ramp(streaks, .35, (0, 0, 0), .65, (1, 1, 1)),
-                 n.ramp(patches, .3, (.30, .28, .28), .7, (.42, .39, .37)),
-                 n.ramp(patches, .3, (.50, .47, .45), .7, (.60, .57, .54)))
-    forest = n.ramp(fine, .3, (.018, .035, .022), .7, (.05, .075, .04))
-    # Trees hold on the gentler slopes and thin out towards the high domes.
-    gentle = n.ramp(n.math('ADD', normal.outputs[2], n.math('MULTIPLY', n.math('SUBTRACT', fine, .5), .55)),
-                    .66, (0, 0, 0), .80, (1, 1, 1))
-    low = n.ramp(n.math('ADD', n.math('MULTIPLY', height, .0012), n.math('MULTIPLY', patches, .6)),
-                 .32, (1, 1, 1), .62, (.12, .12, .12))
-    color = n.mix(n.math('MULTIPLY', gentle, low), rock, forest)
-    # The valley is already in the evening's shadow, below a soft line under Half Dome.
-    dusk = n.ramp(n.math('ADD', n.math('ADD', n.math('MULTIPLY', height, .0008), .62),
-                         n.math('MULTIPLY', n.math('SUBTRACT', patches, .5), .12)),
-                  .40, (.20, .17, .34), .74, (1, 1, 1))
-    surface = n.add('ShaderNodeBsdfDiffuse')
-    n.put(n.mix(1., color, dusk, 'MULTIPLY'), surface.inputs[0])
-    n.put(n.bump(n.math('ADD', streaks, n.math('MULTIPLY', fine, .6)), .55, 14), surface.inputs['Normal'])
-    # Haze: thicker with distance, and lower in the valley.
     distance = n.add('ShaderNodeCameraData').outputs['View Distance']
-    deep = n.math('MULTIPLY', n.math('MAXIMUM', n.math('MULTIPLY', height, -.0009), 0.), .00010)
-    depth = n.math('MULTIPLY', distance, n.math('ADD', deep, .00006))
-    haze = n.add('ShaderNodeEmission')
-    haze.inputs[0].default_value = (.42, .27, .60, 1)
+    deep = n.math('MULTIPLY', n.math('MAXIMUM', n.math('MULTIPLY', n.math('ADD', place.outputs[2], 250.), -.0011), 0.), .00012)
+    depth = n.math('MULTIPLY', distance, n.math('ADD', deep, .000036))
+    air = n.add('ShaderNodeEmission')
+    air.inputs[0].default_value = (.44, .25, .56, 1)
     blend, output = n.add('ShaderNodeMixShader'), n.add('ShaderNodeOutputMaterial')
     n.put(n.math('SUBTRACT', 1., n.math('POWER', math.e, n.math('MULTIPLY', depth, -1.))), blend.inputs[0])
-    n.put(surface.outputs[0], blend.inputs[1])
-    n.put(haze.outputs[0], blend.inputs[2])
+    n.put(surface, blend.inputs[1])
+    n.put(air.outputs[0], blend.inputs[2])
     n.put(blend.outputs[0], output.inputs[0])
     return n.material
+
+
+def evening(n, color):
+    """The valley is already in the evening's shadow, below a soft line under Half Dome."""
+    place = n.add('ShaderNodeSeparateXYZ')
+    n.put(n.position.outputs['Position'], place.inputs[0])
+    dusk = n.ramp(n.math('ADD', n.math('ADD', n.math('MULTIPLY', place.outputs[2], .0008), .62),
+                         n.math('MULTIPLY', n.math('SUBTRACT', n.noise(.004, 6), .5), .12)),
+                  .40, (.20, .17, .34), .70, (1, 1, 1))
+    return n.mix(1., color, dusk, 'MULTIPLY')
+
+
+def mountain_material():
+    n = Nodes('Mountains')
+    wall = n.add('ShaderNodeAttribute', attribute_name='wall').outputs['Fac']
+    wooded = n.add('ShaderNodeAttribute', attribute_name='wooded').outputs['Fac']
+    broad, grain, fine = n.noise(.006, 6), n.noise(.05, 9), n.noise(.22, 6)
+    # Granite: pale, blotched warm and cool, stained black where water runs down the walls.
+    granite = n.mix(n.ramp(broad, .35, (0, 0, 0), .65, (1, 1, 1)), (.40, .38, .37, 1), (.60, .56, .52, 1))
+    granite = n.mix(.55, granite, n.ramp(grain, .3, (.55, .54, .56), .62, (1, 1, 1)), 'MULTIPLY')
+    stains = n.add('ShaderNodeAttribute', attribute_name='stains').outputs['Fac']
+    granite = n.mix(n.math('MULTIPLY', stains, .85), granite, (.10, .09, .11, 1))
+    pale = n.ramp(n.noise(.05, 4, (1, 1, .06)), .60, (0, 0, 0), .72, (1, 1, 1))
+    granite = n.mix(n.math('MULTIPLY', n.math('MULTIPLY', pale, wall), .45), granite, (.72, .68, .63, 1))
+    litter = n.mix(fine, (.05, .055, .03, 1), (.15, .12, .08, 1))
+    color = n.mix(n.ramp(n.math('ADD', wooded, n.math('MULTIPLY', n.math('SUBTRACT', grain, .5), 1.1)), .42, (0, 0, 0), .58, (1, 1, 1)), granite, litter)
+    surface = n.add('ShaderNodeBsdfDiffuse')
+    n.put(evening(n, color), surface.inputs[0])
+    n.put(n.bump(n.math('ADD', grain, n.math('MULTIPLY', fine, .3)), .55, 7), surface.inputs['Normal'])
+    return haze(n, surface.outputs[0])
+
+
+def conifers():
+    """Three rough conifers a metre tall: ragged skirts of boughs, narrowing to a tip."""
+    import bpy
+    n = Nodes('Conifer')
+    tint = n.add('ShaderNodeObjectInfo').outputs['Random']
+    surface = n.add('ShaderNodeBsdfDiffuse')
+    n.put(evening(n, n.mix(tint, (.030, .050, .024, 1), (.085, .100, .042, 1))), surface.inputs[0])
+    material = haze(n, surface.outputs[0])
+    trees = bpy.data.collections.new('Conifers')
+    for seed, (spread, tiers) in enumerate(((.17, 7), (.13, 8), (.21, 6))):
+        rng = np.random.default_rng(seed)
+        points, faces = [], []
+        for tier in range(tiers):
+            t = tier / tiers
+            low, high = .10 + .86 * t, min(1.0, .10 + .86 * t + .30 * (1 - t) + .10)
+            reach = spread * (1 - t) ** .8 * rng.uniform(.8, 1.15)
+            first, sides = len(points), 9
+            turn = rng.uniform(0, 1)
+            for k in range(sides):
+                angle = (k + turn) / sides * 2 * math.pi
+                out = reach * (1.0 if k % 2 else .62) * rng.uniform(.8, 1.2)
+                points.append((out * math.cos(angle), out * math.sin(angle), low - (.03 if k % 2 else -.02)))
+            points.append((rng.normal(0, .006), rng.normal(0, .006), high))
+            faces += [(first + k, first + (k + 1) % sides, first + sides) for k in range(sides)]
+        mesh = bpy.data.meshes.new('Conifer')
+        mesh.from_pydata(points, [], faces)
+        mesh.materials.append(material)
+        trees.objects.link(bpy.data.objects.new('Conifer', mesh))
+    return trees
+
+
+def plant(scene, places, heights):
+    """An instanced conifer at each of `places`."""
+    import bpy
+    mesh = bpy.data.meshes.new('Forest')
+    mesh.vertices.add(len(places))
+    mesh.vertices.foreach_set('co', places.astype('f4').ravel())
+    mesh.attributes.new('tall', 'FLOAT', 'POINT').data.foreach_set('value', heights.astype('f4'))
+    item = bpy.data.objects.new('Forest', mesh)
+    scene.collection.objects.link(item)
+    tree = bpy.data.node_groups.new('Plant', 'GeometryNodeTree')
+    tree.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+    tree.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    add = tree.nodes.new
+    start, end, points, put = add('NodeGroupInput'), add('NodeGroupOutput'), add('GeometryNodeMeshToPoints'), add('GeometryNodeInstanceOnPoints')
+    kinds, tall, spin = add('GeometryNodeCollectionInfo'), add('GeometryNodeInputNamedAttribute'), add('FunctionNodeRandomValue')
+    kinds.inputs['Collection'].default_value = conifers()
+    kinds.inputs['Separate Children'].default_value = True
+    kinds.inputs['Reset Children'].default_value = True
+    tall.data_type, tall.inputs['Name'].default_value = 'FLOAT', 'tall'
+    spin.data_type = 'FLOAT_VECTOR'
+    spin.inputs[0].default_value, spin.inputs[1].default_value = (-.04, -.04, 0), (.04, .04, 6.283)
+    put.inputs['Pick Instance'].default_value = True
+    link = tree.links.new
+    link(start.outputs[0], points.inputs[0])
+    link(points.outputs[0], put.inputs['Points'])
+    link(kinds.outputs[0], put.inputs['Instance'])
+    link(spin.outputs[0], put.inputs['Rotation'])
+    link(tall.outputs[0], put.inputs['Scale'])
+    link(put.outputs[0], end.inputs[0])
+    item.modifiers.new('Plant', 'NODES').node_group = tree
+
+
+def woods(x, y, z, up):
+    """How wooded the ground is, 0 to 1: gentler slopes, in stands, thinning towards the high domes."""
+    stands = fractal3(x / 210, y / 210, z / 210, 61, 5)
+    slope = np.clip((up - .70) / .16, 0, 1)
+    thin = np.clip((z + 40) / 420, 0, 1) * .30
+    return np.clip((stands - .37 - thin) / .13, 0, 1) * slope
 
 
 def direction(azimuth, elevation):
@@ -267,37 +434,79 @@ def bleed(rgb, alpha):
     return rgb[nearest[0], nearest[1]]
 
 
-def terrain():
+def terrain(part=None, scale=1., samples=24):
+    """`part`: only this much of the picture (left, right, bottom, top, 0 to 1), for tests."""
     import bpy
     from mathutils import Vector
     from PIL import Image
     ground = Ground()
+    ground.relax_walls()
     half = math.degrees(math.atan(math.tan(math.radians(BAKE['fov'] / 2)) * BAKE['width'] / BAKE['height']))
     left, right = BAKE['yaw'] - half - 1.5, BAKE['yaw'] + half + 1.5
-    azimuths = np.linspace(left, right, 1300)
-    distances = np.concatenate([np.arange(CLEAN_ZONE, 7000, 5.), np.arange(7000, 13500, 18.)])
-    grid = ground.polar(azimuths, distances, (1., .8))
+    first, last = left, right
+    if part:
+        across = lambda t: BAKE['yaw'] + math.degrees(math.atan((t * 2 - 1) * math.tan(math.radians(half))))
+        first, last = across(part[0]) - 1, across(part[1]) + 1
+    azimuths = np.arange(first, last, .03)
+    grid = ground.as_seen(azimuths, 1500)
+    grid, wall = carve(grid)
+    up = normals(grid)[..., 2]
+    wooded = woods(*np.moveaxis(grid, -1, 0), up) * (1 - wall)
 
-    # For the page: the same surface on a coarser grid, without what no view can see.
-    keep_rows, keep_cols = np.arange(0, len(distances), 3), np.arange(0, len(azimuths), 2)
-    page = grid[np.ix_(keep_rows, keep_cols)]
-    rise = np.degrees(np.arctan2(page[..., 2], np.hypot(page[..., 0], page[..., 1])))
-    skyline = np.maximum.accumulate(rise, axis=0)
-    faces = quads(*rise.shape)
-    seen = (rise > skyline - 1.0) & (rise > -26)
-    faces = faces[seen.ravel()[faces].any(axis=1)]
-    page.reshape(-1, 3).astype('<f4').tofile(at('terrain.positions'))
-    np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]]).astype('<u4').tofile(at('terrain.indices'))
-    json.dump(BAKE, open(at('bake.json'), 'w'))
+    # A forest: spots at random over the ground, kept where it's wooded and the eye can see them.
+    rng = np.random.default_rng(5)
+    count = int(2600000 * (last - first) / (right - left))
+    spots_a, spots_r = rng.uniform(first, last, count), np.sqrt(rng.uniform(CLEAN_ZONE ** 2, 8200 ** 2, count))
+    column = np.clip(((spots_a - first) / .03).round().astype(int), 0, len(azimuths) - 1)
+    reach = np.hypot(grid[..., 0], grid[..., 1])
+    rise = np.degrees(np.arctan2(grid[..., 2], reach))
+    skyline = np.maximum.accumulate(rise, 0)
+    order = np.argsort(column)
+    row = np.zeros(count, int)
+    edges = np.searchsorted(column[order], np.arange(len(azimuths) + 1))
+    for c in range(len(azimuths)):
+        mine = order[edges[c]:edges[c + 1]]
+        row[mine] = np.clip(np.searchsorted(reach[:, c], spots_r[mine]), 0, grid.shape[0] - 1)
+    tall = rng.uniform(11, 30, count) * rng.uniform(.75, 1, count)
+    canopy = rise[row, column] + np.degrees(tall / spots_r) > skyline[row, column] - .05
+    keep = canopy & (rng.random(count) < wooded[row, column] * .95 + .012 * ((up[row, column] > .75) & (grid[row, column, 2] < 300)))
+    places = grid[row, column][keep] - np.array([0, 0, 1.], 'f4')
+    tall = tall[keep] * np.where(places[:, 2] > 250, .6, 1)
+    print('trees', len(places), flush=True)
 
-    scene = fresh_scene(BAKE['width'], BAKE['height'], 10)
+    if not part:
+        # For the page: the same surface on a coarser grid, without what no view can see, and lifted
+        # to the treetops, so the picture's trees have something to stand on along a skyline.
+        shell = grid.copy()
+        lift = np.zeros(wooded.shape, 'f4')
+        np.maximum.at(lift, (row[keep], column[keep]), tall)
+        from scipy.ndimage import maximum_filter
+        reach_across = 9
+        shell[..., 2] += np.minimum(maximum_filter(lift, (15, reach_across)), 30) * 1.05
+        rows, columns = np.arange(0, grid.shape[0], 3), np.arange(0, len(azimuths), 4)
+        page = shell[np.ix_(rows, columns)]
+        rise = np.degrees(np.arctan2(page[..., 2], np.hypot(page[..., 0], page[..., 1])))
+        faces = quads(*rise.shape)
+        seen = (rise > np.maximum.accumulate(rise, axis=0) - .8) & (rise > -26)
+        faces = faces[seen.ravel()[faces].any(axis=1)]
+        page.reshape(-1, 3).astype('<f4').tofile(at('terrain.positions'))
+        np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]]).astype('<u4').tofile(at('terrain.indices'))
+        json.dump(BAKE, open(at('bake.json'), 'w'))
+
+    scene = fresh_scene(int(BAKE['width'] * scale), int(BAKE['height'] * scale), samples)
     material = mountain_material()
-    add_mesh(scene, grid.reshape(-1, 3), quads(*grid.shape[:2]), material)
+
+    def rock(points, wall, wooded, stains):
+        mesh = add_mesh(scene, points.reshape(-1, 3), quads(*points.shape[:2]), material).data
+        for name, values in (('wall', wall), ('wooded', wooded), ('stains', stains)):
+            mesh.attributes.new(name, 'FLOAT', 'POINT').data.foreach_set('value', values.astype('f4').ravel())
+    rock(grid, wall, wooded, stain(grid, wall))
     # The rest of the way round, coarser: out of sight, but it throws the evening's shadows.
-    rest = ground.polar(np.linspace(right - .5, left + 360.5, 420),
+    rest = ground.polar(np.linspace(last - .5, first + 360.5, 420),
                         np.concatenate([np.arange(CLEAN_ZONE, 3000, 25.), np.arange(3000, 8000, 60.)]))
-    add_mesh(scene, rest.reshape(-1, 3), quads(*rest.shape[:2]), material)
-    add_light(scene, direction(**SUN), 7.5, (1., .36, .17), .02, (.30, .33, .85), .42)
+    rock(rest, np.zeros(rest.shape[:2]), np.ones(rest.shape[:2]), np.zeros(rest.shape[:2]))
+    plant(scene, places, tall)
+    add_light(scene, direction(**SUN), 12., (1., .40, .17), .02, (.28, .30, .85), .40)
     camera = bpy.data.objects.new('Bake', bpy.data.cameras.new('Bake'))
     scene.collection.objects.link(camera)
     scene.camera = camera
@@ -305,11 +514,21 @@ def terrain():
     camera.data.angle_y = math.radians(BAKE['fov'])
     camera.data.clip_start, camera.data.clip_end = 10, 30000
     camera.rotation_euler = Vector(direction(BAKE['yaw'], BAKE['pitch'])).to_track_quat('-Z', 'Y').to_euler()
-    scene.render.filepath = at('terrain-raw.png')
+    if part:
+        scene.render.use_border = scene.render.use_crop_to_border = True
+        scene.render.border_min_x, scene.render.border_max_x, scene.render.border_min_y, scene.render.border_max_y = part
+    name = 'test' if part else 'terrain'
+    scene.render.filepath = at(name + '-raw.png')
     bpy.ops.render.render(write_still=True)
-    raw = np.asarray(Image.open(at('terrain-raw.png')).convert('RGBA')).astype('f4') / 255
-    rgb = bleed(alpenglow(raw[..., :3]), raw[..., 3])
-    Image.fromarray((rgb.clip(0, 1) * 255).astype('u1')).save(at('terrain.png'))
+    raw = np.asarray(Image.open(at(name + '-raw.png')).convert('RGBA')).astype('f4') / 255
+    rgb, alpha = alpenglow(raw[..., :3]), raw[..., 3]
+    if part:
+        sky = np.array([.95, .60, .70])
+        Image.fromarray(((rgb * alpha[..., None] + sky * (1 - alpha[..., None])).clip(0, 1) * 255).astype('u1')).save(at('test.png'))
+        return
+    # The skyline's coverage goes in the alpha, kept off zero so no colour is lost there.
+    picture = np.dstack([bleed(rgb, alpha), .15 + .85 * alpha])
+    Image.fromarray((picture.clip(0, 1) * 255).astype('u1')).save(at('terrain.png'))
 
 
 # The shelf, in the figure's scene (kitsuneRig.js: y up, metres). His seat there, his placed matrix,
@@ -319,29 +538,37 @@ FIGURE = ((-.181638, 0, -.934447, -.714625), (0, .951936, 0, -.496936), (.934447
 HEADING = (-.27249, -.96216)
 # How far it reaches from his seat: left and right across the view, towards the camera and out.
 REACH = dict(left=5.6, right=18., near=8.5, out=1.9)
-SHELF_TEXTURE = (2048, 1024)
+SHELF_TEXTURE = (4096, 2048)
 
 
-def shelf(figure_path):
+def shelf(figure_path, scale=1.):
     import bpy
     from mathutils import Matrix, Vector, noise
     from PIL import Image
     up_z = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # the page's y-up into Blender
-    scene = fresh_scene(*SHELF_TEXTURE, 96)
+    scene = fresh_scene(*(int(v * scale) for v in SHELF_TEXTURE), 48)
     n = Nodes('Granite')
     surface, output = n.add('ShaderNodeBsdfPrincipled'), n.add('ShaderNodeOutputMaterial')
     surface.inputs['Roughness'].default_value = .78
-    speckle = n.ramp(n.noise(42, 2), .36, (.50, .49, .51), .5, (1, 1, 1))
-    n.put(n.mix(1., n.ramp(n.noise(.7, 5), .35, (.34, .32, .32), .65, (.50, .47, .45)), speckle, 'MULTIPLY'), surface.inputs['Base Color'])
-    n.put(n.bump(n.noise(9, 8), .35, .03), surface.inputs['Normal'])
+    # Pale granite, blotched warm and cool, with dark lichen gathering in patches and rust where water
+    # has sat. (The finest speckle is the page's own: grain().)
+    rock = n.ramp(n.noise(.8, 6), .34, (.40, .36, .35), .66, (.64, .57, .52))
+    lichen = n.math('MULTIPLY', n.ramp(n.noise(5.5, 8), .54, (0, 0, 0), .60, (1, 1, 1)), n.ramp(n.noise(.55, 4), .46, (0, 0, 0), .62, (1, 1, 1)))
+    rust = n.ramp(n.noise(1.1, 7), .56, (0, 0, 0), .72, (1, 1, 1))
+    rock = n.mix(n.math('MULTIPLY', rust, .35), rock, (.52, .33, .22, 1))
+    rock = n.mix(n.math('MULTIPLY', lichen, .62), rock, (.15, .14, .15, 1))
+    n.put(n.mix(1., rock, n.ramp(n.noise(26, 4), .36, (.62, .61, .63), .54, (1, 1, 1)), 'MULTIPLY'), surface.inputs['Base Color'])
+    n.put(n.bump(n.math('ADD', n.noise(2.6, 9), n.math('MULTIPLY', n.noise(17, 6), .22)), .6, .10), surface.inputs['Normal'])
     n.put(surface.outputs[0], output.inputs[0])
 
     # One broad sheet of granite, level where he sits, rounding off smoothly at its lip.
     out = Vector((HEADING[0], HEADING[1]))
     across = Vector((-HEADING[1], HEADING[0]))
     # Rows bunch up towards the lip, where the surface turns.
-    u = np.linspace(-REACH['left'], REACH['right'], 190)
+    # and columns towards him.
+    u = np.concatenate([np.linspace(-REACH['left'], 6, 230), np.linspace(6, REACH['right'], 60)[1:]])
     v = REACH['out'] - (REACH['near'] + REACH['out']) * np.linspace(0, 1, 90) ** 1.5
+    v = np.interp(np.linspace(0, 1, 130), np.linspace(0, 1, 90), v)
 
     def height(a, b):
         wave = .32 * noise.noise(Vector((a * .22, 4, 1))) + .10 * noise.noise(Vector((a * .8, 7, 1)))
@@ -350,8 +577,15 @@ def shelf(figure_path):
         inside = 1 - math.hypot(max(0, 1 - far), max(0, 1 - side))
         z = -.62 * (1 - min(inside, 1)) ** 2.4 if inside > 0 else -.62 - 5.5 * -inside
         z += .035 * noise.fractal(Vector((a * .5, b * .8, 0)), 1., 2., 4) + .009 * noise.fractal(Vector((a * 3, b * 3, 5)), 1., 2., 3)
-        sheet = noise.noise(Vector((a * .14 + 2, b * .40, 9)))
-        return z - .09 / (1 + math.exp(-(sheet - .16) * 50))
+        # Weathered sheets: a few broad, low steps where a layer has flaked away, and a pair of joints
+        # running across, worn soft.
+        for offset, drop, seed in ((.16, .13, 9), (-.12, .09, 23)):
+            sheet = noise.noise(Vector((a * .16 + 2, b * .38, seed))) + .10 * noise.noise(Vector((a * 1.3, b * 1.6, seed)))
+            z -= drop / (1 + math.exp(-(sheet - offset) * 46))
+        for start, lean in ((-2.4, .5), (3.9, .34)):
+            line = a - start + lean * b + .35 * noise.noise(Vector((b * .7, start, 3)))
+            z -= .07 * math.exp(-(line / .06) ** 2) * min(1, max(0, .7 + noise.noise(Vector((b * .5, start, 8)))))
+        return z
 
     level = height(0, 0)
     points, uv = [], []
@@ -377,7 +611,7 @@ def shelf(figure_path):
             item.matrix_world = up_z @ Matrix(FIGURE) @ up_z.inverted() @ item.matrix_world
         item.visible_camera = False
     toward_sun = Vector((-out.x * .75 + across.x * .62, out.y * .75 - across.y * .62, .26))
-    add_light(scene, toward_sun, 4.8, (1., .42, .22), .035, (.42, .42, .80), .45)
+    add_light(scene, toward_sun, 7.5, (1., .43, .22), .03, (.36, .37, .82), .42)
 
     # The light, straight down onto it: one picture that maps back by position.
     width, depth = REACH['left'] + REACH['right'], REACH['near'] + REACH['out']
@@ -397,6 +631,18 @@ def shelf(figure_path):
     bpy.ops.render.render(write_still=True)
     raw = np.asarray(Image.open(at('shelf-raw.png')).convert('RGBA')).astype('f4') / 255
     Image.fromarray((bleed(raw[..., :3], raw[..., 3]).clip(0, 1) * 255).astype('u1')).save(at('shelf.png'))
+
+
+def grain():
+    """Granite up close, for tiling over the shelf: mid grey, darker where the mica is."""
+    from PIL import Image
+    from scipy.ndimage import gaussian_filter
+    rng = np.random.default_rng(12)
+    layer = lambda size: (lambda v: (v - v.mean()) / v.std())(gaussian_filter(rng.normal(size=(512, 512)), size, mode='wrap'))
+    tone = .5 + .055 * layer(1.0) + .05 * layer(2.6) + .035 * layer(9)
+    tone -= .20 * np.clip((layer(1.7) - 1.25) / .5, 0, 1)
+    tone += .12 * np.clip((layer(2.1) - 1.5) / .5, 0, 1)
+    Image.fromarray((np.clip(tone + .5 - tone.mean(), 0, 1) * 255).astype('u1')).save(at('grain.png'))
 
 
 def clouds():
@@ -429,4 +675,5 @@ def clouds():
     Image.fromarray((np.dstack([amount, lit, np.zeros_like(lit)]) * 255).astype('u1')).save(at('clouds.png'))
 
 
-{'fetch': fetch, 'terrain': terrain, 'shelf': lambda: shelf(sys.argv[3]), 'clouds': clouds}[STAGE]()
+{'fetch': fetch, 'terrain': terrain,
+ 'test': lambda: terrain([float(v) for v in sys.argv[3].split(',')], float(sys.argv[4]), int(sys.argv[5])), 'shelf': lambda: shelf(sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 1.), 'grain': grain, 'clouds': clouds}[STAGE]()

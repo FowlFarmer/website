@@ -1,6 +1,6 @@
 import { reportProgress, setStage } from '../bootLoader.js';
 import { SEATED_KITSUNE_URLS } from './experience/kitsuneFiles.js';
-import { YOSEMITE_SHELF_LIGHT_URL, YOSEMITE_SHELF_URL, yosemiteUrls } from './scene/yosemiteFiles.js';
+import { YOSEMITE_GRAIN_URL, YOSEMITE_SHELF_URL, yosemiteShelfLightUrl, yosemiteUrls } from './scene/yosemiteFiles.js';
 
 // The 3D scene's files, downloaded apart from the scene itself: they start with the page (beside
 // the still backdrop), keep going if the page settles for 3D off (SceneBackground.jsx decides, from
@@ -44,7 +44,7 @@ export function sceneFileUrls({ mobile, rider = '512' }) {
     '/models/lawson/lawson-mobile.glb',
     `/models/cherry-blossom/bicycle-rider-${rider}.glb`,
     '/models/lawson/dawn-environment.hdr',
-    ...SEATED_KITSUNE_URLS, YOSEMITE_SHELF_URL, YOSEMITE_SHELF_LIGHT_URL, ...Object.values(yosemiteUrls(mobile)),
+    ...SEATED_KITSUNE_URLS, YOSEMITE_SHELF_URL, YOSEMITE_GRAIN_URL, yosemiteShelfLightUrl(mobile), ...Object.values(yosemiteUrls(mobile)),
   ];
 }
 

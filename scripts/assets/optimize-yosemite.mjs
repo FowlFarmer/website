@@ -70,14 +70,21 @@ for (let i = 0; i < world.length; i += 3) turned.set([world[i], world[i + 2], -w
 await pack('terrain', turned, kept);
 await pack('shelf', await read('shelf.positions', Float32Array), await read('shelf.indices', Uint32Array), await read('shelf.uvs', Float32Array));
 
+const CROP = 0.72;
+const bake = JSON.parse(await readFile(path.join(work, 'bake.json')));
 const picture = (from, to, width, quality) => sharp(path.join(work, from)).resize({ width }).webp({ quality, effort: 6 }).toFile(path.join(out, to));
 await Promise.all([
-  picture('terrain.png', 'terrain.webp', 4096, 82),
-  picture('terrain.png', 'terrain-mobile.webp', 2048, 80),
-  picture('shelf.png', 'shelf.webp', 2048, 84),
+  // Wide screens never look below CROP of the picture, so theirs is cut there and kept sharp; an
+  // upright phone sees all of it.
+  sharp(path.join(work, 'terrain.png')).extract({ left: 0, top: 0, width: bake.width, height: Math.round(bake.height * CROP) })
+    .webp({ quality: 80, alphaQuality: 90, effort: 6 }).toFile(path.join(out, 'terrain.webp')),
+  picture('terrain.png', 'terrain-mobile.webp', 3072, 74),
+  picture('shelf.png', 'shelf.webp', 3072, 80),
+  picture('shelf.png', 'shelf-mobile.webp', 1536, 78),
+  picture('grain.png', 'grain.webp', 512, 80),
   picture('clouds.png', 'clouds.webp', 1024, 88),
 ]);
-await writeFile(new URL('../../src/components/scene/yosemiteBake.json', import.meta.url), await readFile(path.join(work, 'bake.json')));
-for (const file of ['terrain.glb', 'shelf.glb', 'terrain.webp', 'terrain-mobile.webp', 'shelf.webp', 'clouds.webp']) {
+await writeFile(new URL('../../src/components/scene/yosemiteBake.json', import.meta.url), `${JSON.stringify({ ...bake, crop: CROP })}\n`);
+for (const file of ['terrain.glb', 'shelf.glb', 'terrain.webp', 'terrain-mobile.webp', 'shelf.webp', 'shelf-mobile.webp', 'grain.webp', 'clouds.webp']) {
   console.log(file, ((await stat(path.join(out, file))).size / 1024).toFixed(0), 'KB');
 }

@@ -5,7 +5,7 @@ import { createChimes } from '../experience/kitsuneChimes.js';
 import { setStage } from '../../bootLoader.js';
 import { markLoad, tuning } from '../frameStats.js';
 import { KITSUNE_LAYER } from './sceneConfig.js';
-import { YOSEMITE_SHELF_LIGHT_URL, YOSEMITE_SHELF_URL } from './yosemiteFiles.js';
+import { YOSEMITE_GRAIN_URL, YOSEMITE_SHELF_URL, yosemiteShelfLightUrl } from './yosemiteFiles.js';
 
 // Loading the kitsune for the quests page into the scene (CherryBlossomScene.jsx): his files from
 // the downloads, built, his and his glow's shaders compiled (after the lighting, which changes
@@ -35,14 +35,30 @@ export function loadKitsuneStage({
     next();
   });
   // The granite shelf he sits on, wearing its baked light (scripts/assets/build-yosemite.py).
+  const texture = (url) => fromDownloads(url).then(() => new THREE.TextureLoader().loadAsync(url));
   const loadShelf = () => Promise.all([
     fromDownloads(YOSEMITE_SHELF_URL).then(() => loader.loadAsync(YOSEMITE_SHELF_URL)),
-    fromDownloads(YOSEMITE_SHELF_LIGHT_URL).then(() => new THREE.TextureLoader().loadAsync(YOSEMITE_SHELF_LIGHT_URL)),
-  ]).then(([shelf, light]) => {
+    texture(yosemiteShelfLightUrl(mobile)), texture(YOSEMITE_GRAIN_URL),
+  ]).then(([shelf, light, grain]) => {
     light.colorSpace = THREE.SRGBColorSpace;
     light.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+    grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+    grain.anisotropy = light.anisotropy;
+    const granite = new THREE.MeshBasicMaterial({ map: light });
+    granite.grain = grain; // so uploadGradually finds it
+    // The baked light, times the rock's own speckle, finer than the bake can hold.
+    granite.onBeforeCompile = (shader) => {
+      shader.uniforms.grain = { value: grain };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vGrain;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrain = (modelMatrix * vec4(position, 1.0)).xz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D grain;\nvarying vec2 vGrain;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          diffuseColor.rgb *= 0.36 + 1.28 * mix(texture2D(grain, vGrain * 0.93).r, texture2D(grain, vGrain.yx * 0.31).r, 0.4);`);
+    };
     shelf.scene.traverse((object) => {
-      if (object.isMesh) object.material = new THREE.MeshBasicMaterial({ map: light });
+      if (object.isMesh) object.material = granite;
     });
     return shelf.scene;
   });

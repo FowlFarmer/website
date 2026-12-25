@@ -74,10 +74,21 @@ const terrainVertex = `
 const terrainFragment = `
   uniform sampler2D light;
   varying vec4 vBaked;
-  void main() { gl_FragColor = vec4(texture2D(light, vBaked.xy / vBaked.w * 0.5 + 0.5).rgb, 1.0); }`;
+  uniform float below;
+  uniform float glow;
+  void main() {
+    vec2 at = vBaked.xy / vBaked.w * 0.5 + 0.5;
+    vec4 baked = texture2D(light, vec2(at.x, (at.y - below) / (1.0 - below)));
+    vec3 color = baked.rgb;
+    // The alpenglow: sunlit rock (the warm part of the picture) deepening from gold.
+    float sunlit = smoothstep(0.02, 0.28, color.r - color.b);
+    color *= mix(vec3(1.0), mix(vec3(1.05, 1.07, 0.92), vec3(1.07, 0.95, 0.96), glow), sunlit);
+    // How much of this is mountain, not the sky behind its trees (kept off zero in the file).
+    gl_FragColor = vec4(color, clamp((baked.a - 0.15) / 0.85, 0.0, 1.0));
+  }`;
 
 // `terrain` is the loaded glb; `light` and `clouds` its textures.
-export function createYosemiteBackdrop({ terrain, light, clouds, anisotropy = 1 }) {
+export function createYosemiteBackdrop({ terrain, light, clouds, anisotropy = 1, mobile = false }) {
   // The pictures hold finished screen colours: sampled and written untouched.
   [light, clouds].forEach((texture) => { texture.colorSpace = THREE.NoColorSpace; });
   light.anisotropy = Math.min(anisotropy, 4);
@@ -95,19 +106,24 @@ export function createYosemiteBackdrop({ terrain, light, clouds, anisotropy = 1 
       vertexShader: skyVertex,
       fragmentShader: skyFragment,
       depthWrite: false,
+      depthTest: false,
+      transparent: true,
       toneMapped: false,
     }),
   );
   sky.frustumCulled = false;
-  // After the terrain, so only the sky that shows is shaded.
-  sky.renderOrder = 1;
+  // Behind the terrain, whose treetops let it through.
+  sky.renderOrder = -1;
   const ground = new THREE.ShaderMaterial({
-    uniforms: { light: { value: light }, bake: { value: new THREE.Matrix4().multiplyMatrices(baked.projectionMatrix, baked.matrixWorldInverse) } },
+    uniforms: { light: { value: light }, below: { value: 0 }, glow: { value: 1 }, bake: { value: new THREE.Matrix4().multiplyMatrices(baked.projectionMatrix, baked.matrixWorldInverse) } },
     vertexShader: terrainVertex,
     fragmentShader: terrainFragment,
+    transparent: true,
     toneMapped: false,
     side: THREE.DoubleSide,
   });
+  // The wide screens' picture stops short of the bottom (optimize-yosemite.mjs).
+  ground.uniforms.below.value = mobile ? 0 : 1 - (BAKE.crop ?? 1);
   terrain.scene.traverse((object) => {
     if (!object.isMesh) return;
     object.material.dispose();
@@ -129,8 +145,10 @@ export function createYosemiteBackdrop({ terrain, light, clouds, anisotropy = 1 
   };
   setAspect(16 / 9);
 
-  // `x` and `y`: the pointer, -1 to 1 (right and down), already eased. `time` in seconds.
-  const update = (x, y, time) => {
+  // `x` and `y`: the pointer, -1 to 1 (right and down), already eased. `time` in seconds. `glow`:
+  // how far the alpenglow has deepened, 0 to 1.
+  const update = (x, y, time, glow = 1) => {
+    ground.uniforms.glow.value = glow * glow * (3 - 2 * glow);
     const heading = radians(bearing);
     camera.position.set(Math.cos(heading), 0, Math.sin(heading)).multiplyScalar(x * STEP.across);
     camera.position.y = -y * STEP.up;
