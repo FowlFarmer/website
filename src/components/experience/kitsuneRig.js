@@ -102,6 +102,13 @@ export const DEFAULT_PLACEMENT = { x: -0.94, y: -0.49, z: -10.94, yaw: -101 };
 // The framing: behind him and off to his left, so he sits on the right of a wide screen with the
 // sky and Fuji open for the role cards on the left.
 export const DEFAULT_CAMERA = { position: [0.79, 1.479, 7.519], target: [-4.598, 3.677, -11.507] };
+// How far the camera's target drops on the Yosemite shelf (metres), lifting him and the shelf into
+// the frame.
+const SHELF_DROP = 1.3;
+// How wide the shelf is on phones, of its full width.
+const PHONE_SHELF_WIDTH = 0.46;
+// Towards the sun when he's on the Yosemite shelf (metres).
+const SHELF_SUN = new THREE.Vector3(8, 2.6, 5.5);
 // Mouse sway: how far the camera turns about its target with the pointer at the window's edge
 // (radians), and how quickly it follows. Across, it runs evenly from -2.5° at the left edge to 17.5°
 // at the right, so the rightmost tails come into view.
@@ -111,8 +118,8 @@ const SWAY_PITCH = THREE.MathUtils.degToRad(1.2);
 const SWAY_EASE = 3;
 
 // Its files, from three.js's file cache when sceneFiles.js has downloaded them ahead.
-export function loadKitsuneAssets(loader) {
-  return Promise.all(KITSUNE_URLS.map((url) => loader.loadAsync(url)));
+export function loadKitsuneAssets(loader, urls = KITSUNE_URLS) {
+  return Promise.all(urls.map((url) => loader.loadAsync(url)));
 }
 
 // A seeded random source, so the blossoms land in the same places every visit.
@@ -254,7 +261,9 @@ function buildHoverShell(chain) {
 // lights). `camera` frames it; `base` and `target` are the camera's held pose, which the mouse sway
 // turns away from each frame. `onHover` hears the tail under the pointer (-1 for none).
 // `highlightBoost`: how many times brighter the highlighted tail (setHighlight) glows at its peak.
-export function createKitsune([figureScene, tailScene, cliffScene, ...blossomScenes], { layer = 0, shadows = false, onHover, highlightBoost = 1 } = {}) {
+// `shelf`: the ledge he sits on, already lit and in place (a mesh in this scene's own coordinates),
+// instead of the rock and its blossoms.
+export function createKitsune([figureScene, tailScene, cliffScene, ...blossomScenes], { layer = 0, shadows = false, onHover, highlightBoost = 1, shelf = null } = {}) {
   const root = new THREE.Group();
   root.name = 'Kitsune';
 
@@ -290,6 +299,11 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   });
   sun.target.position.copy(frame.torso);
   sun.position.copy(frame.torso).addScaledVector(frame.forward, 4).addScaledVector(frame.side, 7).addScaledVector(frame.up, 6);
+  if (shelf) {
+    // The same low sun that lights the shelf (build-yosemite.py): behind the camera, to its right.
+    sun.color.set(0xff9c74);
+    sun.position.copy(frame.torso).add(SHELF_SUN);
+  }
 
   let sourceGeometry = null;
   tailScene.scene.updateMatrixWorld(true);
@@ -337,7 +351,7 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   hoverShells.forEach((shell) => tailGroup.add(shell));
   physics.ready.then(() => hoverShells.forEach((shell, index) => shell.userData.update(physics.chains[index])));
 
-  const cliff = buildCliff(cliffScene, frame);
+  const cliff = shelf ?? buildCliff(cliffScene, frame);
   cliff.traverse((child) => {
     if (child.isMesh) { child.material.fog = false; child.material.toneMapped = false; }
   });
@@ -348,6 +362,7 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 80);
   const base = new THREE.Vector3().fromArray(DEFAULT_CAMERA.position);
   const target = new THREE.Vector3().fromArray(DEFAULT_CAMERA.target);
+  if (shelf) target.y -= SHELF_DROP;
   camera.position.copy(base);
   camera.lookAt(target);
   camera.layers.set(layer);
@@ -383,8 +398,8 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   root.updateMatrixWorld(true);
   const seat = kitsune.localToWorld(new THREE.Vector3(frame.torso.x, frame.ground, frame.torso.z));
   const scatterStart = performance.now();
-  const blossoms = scatterBlossoms(blossomScenes, cliff, seat);
-  if (DEBUG) console.log('blossoms', { placed: blossoms.userData.placed, drawCalls: blossoms.children.length, ms: Math.round(performance.now() - scatterStart), seat: seat.toArray().map((v) => +v.toFixed(2)) });
+  const blossoms = shelf ? new THREE.Group() : scatterBlossoms(blossomScenes, cliff, seat);
+  if (DEBUG && !shelf) console.log('blossoms', { placed: blossoms.userData.placed, drawCalls: blossoms.children.length, ms: Math.round(performance.now() - scatterStart), seat: seat.toArray().map((v) => +v.toFixed(2)) });
   blossoms.traverse((object) => object.layers.set(layer));
   root.add(blossoms);
 
@@ -397,6 +412,20 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   // The phone layout's view (PHONE_VIEW), for a view of `aspect`.
   const setPhoneView = (aspect) => {
     setAspect(PHONE_VIEW_BOUNDS);
+    if (shelf) {
+      // The phone's band cuts off left of him: draw the shelf in about his seat, across the view, so
+      // its rounded end shows whole.
+      const across = target.clone().sub(base).setY(0).normalize().cross(camera.up);
+      const k = PHONE_SHELF_WIDTH - 1;
+      shelf.matrixAutoUpdate = false;
+      shelf.matrix.makeTranslation(seat).multiply(new THREE.Matrix4().set(
+        1 + k * across.x * across.x, 0, k * across.x * across.z, 0,
+        0, 1, 0, 0,
+        k * across.x * across.z, 0, 1 + k * across.z * across.z, 0,
+        0, 0, 0, 1,
+      )).multiply(new THREE.Matrix4().makeTranslation(-seat.x, -seat.y, -seat.z));
+      shelf.matrixWorldNeedsUpdate = true;
+    }
     const fullHeight = 1000;
     const fullWidth = fullHeight * PHONE_VIEW_BOUNDS;
     let height = fullHeight / PHONE_VIEW.zoom;

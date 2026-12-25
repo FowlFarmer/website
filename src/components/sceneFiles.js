@@ -1,5 +1,6 @@
 import { reportProgress, setStage } from '../bootLoader.js';
-import { KITSUNE_URLS } from './experience/kitsuneFiles.js';
+import { SEATED_KITSUNE_URLS } from './experience/kitsuneFiles.js';
+import { YOSEMITE_SHELF_LIGHT_URL, YOSEMITE_SHELF_URL, yosemiteUrls } from './scene/yosemiteFiles.js';
 
 // The 3D scene's files, downloaded apart from the scene itself: they start with the page (beside
 // the still backdrop), keep going if the page settles for 3D off (SceneBackground.jsx decides, from
@@ -19,29 +20,31 @@ const EXPECTED_BYTES = {
   '/models/lawson/dawn-environment.hdr': 371346,
   '/models/kitsune/keria.glb': 2107476,
   '/models/kitsune/tail.glb': 29504,
-  '/models/kitsune/cliff.glb': 1255212,
-  '/models/kitsune/blossoms/open-blossom.glb': 108316,
-  '/models/kitsune/blossoms/three-blossom-sprig.glb': 332252,
-  '/models/kitsune/blossoms/opening-buds.glb': 58716,
-  '/models/kitsune/blossoms/fallen-petals.glb': 34988,
+  '/models/yosemite/terrain.glb': 227344,
+  '/models/yosemite/terrain.webp': 150460,
+  '/models/yosemite/terrain-mobile.webp': 48824,
+  '/models/yosemite/clouds.webp': 61374,
+  '/models/yosemite/shelf.glb': 133524,
+  '/models/yosemite/shelf.webp': 332108,
 };
 // Their names under the loading screen's percentage while they download.
 const STAGE_NAMES = [
   [/fuji/, 'backdrop photo'], [/lawson-mobile/, 'store model'], [/bicycle-rider/, 'rider'], [/\.hdr$/, 'lighting'],
-  [/blossoms\//, 'blossoms'], [/tail\.glb/, 'tail'], [/cliff/, 'cliff'], [/kitsune\//, 'kitsune'],
+  [/yosemite\//, 'yosemite'], [/tail\.glb/, 'tail'], [/kitsune\//, 'kitsune'],
 ];
 // The downloads' share of the loading screen's percentage (against SCENE_PROGRESS_WEIGHT for the
 // setup after; bootLoader.js).
 export const DOWNLOAD_PROGRESS_WEIGHT = 6.5;
 
-// The files this layout needs: the backdrop photo, the store, rider and lighting, the kitsune.
+// The files this layout needs: the backdrop photo, the store, rider and lighting, the kitsune and
+// his view from Yosemite Point.
 export function sceneFileUrls({ mobile, rider = '512' }) {
   return [
     mobile ? '/images/scene/fuji-mobile.jpg' : '/images/scene/fuji_hd.jpg',
     '/models/lawson/lawson-mobile.glb',
     `/models/cherry-blossom/bicycle-rider-${rider}.glb`,
     '/models/lawson/dawn-environment.hdr',
-    ...KITSUNE_URLS,
+    ...SEATED_KITSUNE_URLS, YOSEMITE_SHELF_URL, YOSEMITE_SHELF_LIGHT_URL, ...Object.values(yosemiteUrls(mobile)),
   ];
 }
 

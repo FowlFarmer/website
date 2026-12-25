@@ -1,9 +1,11 @@
-import { KITSUNE_URLS } from '../experience/kitsuneFiles.js';
+import * as THREE from 'three';
+import { SEATED_KITSUNE_URLS } from '../experience/kitsuneFiles.js';
 import { PHONE_HIGHLIGHT_BOOST } from '../experience/experienceStage.js';
 import { createChimes } from '../experience/kitsuneChimes.js';
 import { setStage } from '../../bootLoader.js';
 import { markLoad, tuning } from '../frameStats.js';
 import { KITSUNE_LAYER } from './sceneConfig.js';
+import { YOSEMITE_SHELF_LIGHT_URL, YOSEMITE_SHELF_URL } from './yosemiteFiles.js';
 
 // Loading the kitsune for the quests page into the scene (CherryBlossomScene.jsx): his files from
 // the downloads, built, his and his glow's shaders compiled (after the lighting, which changes
@@ -32,10 +34,24 @@ export function loadKitsuneStage({
     };
     next();
   });
+  // The granite shelf he sits on, wearing its baked light (scripts/assets/build-yosemite.py).
+  const loadShelf = () => Promise.all([
+    fromDownloads(YOSEMITE_SHELF_URL).then(() => loader.loadAsync(YOSEMITE_SHELF_URL)),
+    fromDownloads(YOSEMITE_SHELF_LIGHT_URL).then(() => new THREE.TextureLoader().loadAsync(YOSEMITE_SHELF_LIGHT_URL)),
+  ]).then(([shelf, light]) => {
+    light.colorSpace = THREE.SRGBColorSpace;
+    light.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+    shelf.scene.traverse((object) => {
+      if (object.isMesh) object.material = new THREE.MeshBasicMaterial({ map: light });
+    });
+    return shelf.scene;
+  });
   const load = () => {
     markLoad('kitsune: requested');
     return Promise.all([import('../experience/kitsuneRig.js'), import('../experience/kitsuneHologram.js')])
-      .then(([rig, hologram]) => Promise.all(KITSUNE_URLS.map(fromDownloads)).then(() => rig.loadKitsuneAssets(loader)).then((assets) => {
+      .then(([rig, hologram]) => Promise.all([
+        Promise.all(SEATED_KITSUNE_URLS.map(fromDownloads)).then(() => rig.loadKitsuneAssets(loader, SEATED_KITSUNE_URLS)), loadShelf(),
+      ]).then(([assets, shelf]) => {
         if (disposed()) return undefined;
         markLoad('kitsune: downloaded');
         setStage('kitsune build');
@@ -43,6 +59,7 @@ export function loadKitsuneStage({
           layer: KITSUNE_LAYER,
           highlightBoost: mobile ? PHONE_HIGHLIGHT_BOOST : 1,
           onHover,
+          shelf,
         });
         scene.add(kitsune.root);
         const chimes = createChimes();

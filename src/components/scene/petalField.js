@@ -69,6 +69,7 @@ const petalFragmentShader = `
   varying float vTint;
   varying float vGlow;
   varying vec3 vNormal;
+  uniform float uOpacity;
 
   void main() {
     float height = vUv.y;
@@ -92,7 +93,7 @@ const petalFragmentShader = `
     float transmission = pow(1.0 - abs(surfaceNormal.z), 2.0);
     color *= 0.86 + light * 0.14;
     color += vec3(0.045, 0.025, 0.025) * transmission;
-    gl_FragColor = vec4(color, mix(0.86, 0.96, vGlow));
+    gl_FragColor = vec4(color, mix(0.86, 0.96, vGlow) * uOpacity);
   }
 `;
 
@@ -218,6 +219,7 @@ export function createPetalField(random, count) {
     uniforms: {
       uTime: { value: 0 },
       uAspect: { value: 1 },
+      uOpacity: { value: 1 },
       uTanHalfFov: { value: Math.tan(THREE.MathUtils.degToRad(43 / 2)) },
     },
     transparent: true,

@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 // A pass drawn into its own buffer, then onto the screen inside a viewport at an opacity, tone
-// mapped like the rest of the scene. For fading the store and rider in and out.
-export function createFadeLayer(renderer) {
+// mapped like the rest of the scene. For fading the store and rider in and out. `finished`: what it
+// draws is in the screen's own colours already (the Yosemite backdrop), and goes on untouched.
+export function createFadeLayer(renderer, { finished = false } = {}) {
   const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType });
   const quad = new FullScreenQuad(new THREE.ShaderMaterial({
     uniforms: { tDiffuse: { value: target.texture }, opacity: { value: 1 } },
@@ -14,8 +15,8 @@ export function createFadeLayer(renderer) {
       void main() {
         vec4 texel = texture2D(tDiffuse, vUv);
         gl_FragColor = texel;
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
+        ${finished ? '' : `#include <tonemapping_fragment>
+        #include <colorspace_fragment>`}
         gl_FragColor = vec4(gl_FragColor.rgb, texel.a) * opacity;
       }`,
     depthTest: false,

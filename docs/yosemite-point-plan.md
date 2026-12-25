@@ -126,7 +126,7 @@ For scale, the files being replaced on this page are 1.26 MB (cliff), 0.53 MB (b
 
 ## 8. Build order, with a look check at each gate
 
-1. **Blockout in the site:** low-detail terrain, shelf and sky with the live tails and card. Gate: composition on desktop, ultrawide and phone.
+1. **Blockout in the site:** low-detail terrain, shelf and sky with the live tails and card. Gate: composition on desktop, ultrawide and phone. *(Built; awaiting the look check.)*
 2. **Hero art in Blender:** cliff walls, granite, trees, final light. Gate: one still you'd be happy to frame.
 3. **Bake and optimise:** textures, simplified mesh, view-envelope crop. Gate: baked version against the still, side by side.
 4. **Integrate:** crossfade with the home scene, matched figure light, loading order, motion.
