@@ -108,7 +108,7 @@ const SHELF_DROP = 1.3;
 // How wide the shelf is on phones, of its full width.
 const PHONE_SHELF_WIDTH = 0.46;
 // Towards the sun when he's on the Yosemite shelf (metres).
-const SHELF_SUN = new THREE.Vector3(8, 2.6, 5.53);
+const SHELF_SUN = new THREE.Vector3(8, 3.0, 5.53);
 // Mouse sway: how far the camera turns about its target with the pointer at the window's edge
 // (radians), and how quickly it follows. Across, it runs evenly from -2.5° at the left edge to 17.5°
 // at the right, so the rightmost tails come into view.
@@ -257,13 +257,33 @@ function buildHoverShell(chain) {
   return mesh;
 }
 
+// Gives him the shade traced for him: his own shadow on himself, the shelf's, and the dark of folds.
+function wearShade(mesh, shade) {
+  mesh.geometry.setAttribute('aShade', new THREE.BufferAttribute(shade, 2, true));
+  mesh.material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aShade;\nvarying vec2 vShade;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShade = aShade * aShade;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vShade;')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directDiffuse *= vShade.x;
+        reflectedLight.directSpecular *= vShade.x;
+        reflectedLight.indirectDiffuse *= vShade.y * 1.25;
+        // The bright sky ahead of him, catching his edges.
+        float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.5);
+        reflectedLight.indirectSpecular += vec3(0.50, 0.34, 0.40) * rim * vShade.y * 0.55;`);
+  };
+}
+
 // Build the kitsune from its loaded assets. Everything is in `root` (on `layer`, lit only by its own
 // lights). `camera` frames it; `base` and `target` are the camera's held pose, which the mouse sway
 // turns away from each frame. `onHover` hears the tail under the pointer (-1 for none).
 // `highlightBoost`: how many times brighter the highlighted tail (setHighlight) glows at its peak.
 // `shelf`: the ledge he sits on, already lit and in place (a mesh in this scene's own coordinates),
-// instead of the rock and its blossoms.
-export function createKitsune([figureScene, tailScene, cliffScene, ...blossomScenes], { layer = 0, shadows = false, onHover, highlightBoost = 1, shelf = null } = {}) {
+// instead of the rock and its blossoms. `shade`: two bytes for each of his points, how much sun and
+// sky reaches it there (square roots; build-yosemite.py's figure()).
+export function createKitsune([figureScene, tailScene, cliffScene, ...blossomScenes], { layer = 0, shadows = false, onHover, highlightBoost = 1, shelf = null, shade = null } = {}) {
   const root = new THREE.Group();
   root.name = 'Kitsune';
 
@@ -297,6 +317,7 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
     child.material.fog = false;
     child.material.envMapIntensity = 0;
     child.material.toneMapped = false;
+    if (shade && child.geometry.attributes.position.count * 2 === shade.length) wearShade(child, shade);
   });
   sun.target.position.copy(frame.torso);
   sun.position.copy(frame.torso).addScaledVector(frame.forward, 4).addScaledVector(frame.side, 7).addScaledVector(frame.up, 6);

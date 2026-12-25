@@ -70,7 +70,7 @@ for (let i = 0; i < world.length; i += 3) turned.set([world[i], world[i + 2], -w
 await pack('terrain', turned, kept);
 // The shelf's picture is laid straight down onto it, so it can lose triangles freely.
 const slab = await read('shelf.positions', Float32Array);
-const [slabKept, slabError] = MeshoptSimplifier.simplify(await read('shelf.indices', Uint32Array), slab, 3, 24000 * 3, 0.01);
+const [slabKept, slabError] = MeshoptSimplifier.simplify(await read('shelf.indices', Uint32Array), slab, 3, 40000 * 3, 0.01);
 console.log('shelf error', slabError.toFixed(5));
 await pack('shelf', slab, slabKept, await read('shelf.uvs', Float32Array));
 
@@ -89,9 +89,10 @@ await Promise.all([
     picture(`shelf-${map}.png`, `shelf-${map}-mobile.webp`, 1536, 76),
   ]),
   picture('grain.png', 'grain.webp', 1024, 72),
-  picture('clouds.png', 'clouds.webp', 4096, 74),
-  picture('clouds.png', 'clouds-mobile.webp', 2048, 74),
+  picture('sky.png', 'sky.webp', 4096, 80),
+  picture('sky.png', 'sky-mobile.webp', 2048, 78),
 ]);
+await writeFile(path.join(out, 'figure-light.bin'), await readFile(path.join(work, 'figure.light')));
 await writeFile(new URL('../../src/components/scene/yosemiteBake.json', import.meta.url), `${JSON.stringify({ ...bake, crop: CROP })}\n`);
 for (const file of await readdir(out)) {
   console.log(file, ((await stat(path.join(out, file))).size / 1024).toFixed(0), 'KB');

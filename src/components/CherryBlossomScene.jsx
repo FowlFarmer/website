@@ -566,12 +566,12 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       const urls = yosemiteUrls(mobileLayout);
       try {
         const textures = new THREE.TextureLoader();
-        const [terrain, light, clouds] = await Promise.all([
+        const [terrain, light, sky] = await Promise.all([
           fromDownloads(urls.terrain).then(() => loader.loadAsync(urls.terrain)),
           fromDownloads(urls.light).then(() => textures.loadAsync(urls.light)),
-          fromDownloads(urls.clouds).then(() => textures.loadAsync(urls.clouds)),
+          fromDownloads(urls.sky).then(() => textures.loadAsync(urls.sky)),
         ]);
-        const built = createYosemiteBackdrop({ terrain, light, clouds, anisotropy: maxAnisotropy, mobile: mobileLayout });
+        const built = createYosemiteBackdrop({ terrain, light, sky, anisotropy: maxAnisotropy, mobile: mobileLayout });
         if (disposed) {
           built.dispose();
           return;

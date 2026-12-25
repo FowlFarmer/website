@@ -5,7 +5,7 @@ import { createChimes } from '../experience/kitsuneChimes.js';
 import { setStage } from '../../bootLoader.js';
 import { markLoad, tuning } from '../frameStats.js';
 import { KITSUNE_LAYER } from './sceneConfig.js';
-import { YOSEMITE_SHELF_URL, yosemiteShelfUrls } from './yosemiteFiles.js';
+import { YOSEMITE_FIGURE_LIGHT_URL, YOSEMITE_SHELF_URL, yosemiteShelfUrls } from './yosemiteFiles.js';
 import { createYosemiteGranite } from './yosemiteGranite.js';
 
 // Loading the kitsune for the quests page into the scene (CherryBlossomScene.jsx): his files from
@@ -47,12 +47,16 @@ export function loadKitsuneStage({
     });
     return shelf.scene;
   });
+  // His own shade there, traced beforehand. Without it he's merely lit flat.
+  const loadShade = () => fromDownloads(YOSEMITE_FIGURE_LIGHT_URL)
+    .then(() => new THREE.FileLoader().setResponseType('arraybuffer').loadAsync(YOSEMITE_FIGURE_LIGHT_URL))
+    .then((bytes) => new Uint8Array(bytes)).catch(() => null);
   const load = () => {
     markLoad('kitsune: requested');
     return Promise.all([import('../experience/kitsuneRig.js'), import('../experience/kitsuneHologram.js')])
       .then(([rig, hologram]) => Promise.all([
-        Promise.all(SEATED_KITSUNE_URLS.map(fromDownloads)).then(() => rig.loadKitsuneAssets(loader, SEATED_KITSUNE_URLS)), loadShelf(),
-      ]).then(([assets, shelf]) => {
+        Promise.all(SEATED_KITSUNE_URLS.map(fromDownloads)).then(() => rig.loadKitsuneAssets(loader, SEATED_KITSUNE_URLS)), loadShelf(), loadShade(),
+      ]).then(([assets, shelf, shade]) => {
         if (disposed()) return undefined;
         markLoad('kitsune: downloaded');
         setStage('kitsune build');
@@ -61,6 +65,7 @@ export function loadKitsuneStage({
           highlightBoost: mobile ? PHONE_HIGHLIGHT_BOOST : 1,
           onHover,
           shelf,
+          shade,
         });
         scene.add(kitsune.root);
         const chimes = createChimes();

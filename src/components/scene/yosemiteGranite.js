@@ -9,7 +9,7 @@ import * as THREE from 'three';
 
 // Towards the sun, as baked; its colour, and the sky's: deep above, pink where the shelf reflects
 // the horizon.
-const SUN = new THREE.Vector3(0.8009, 0.26, 0.5527).normalize();
+const SUN = new THREE.Vector3(0.8009, 0.30, 0.5527).normalize();
 
 const vertexShader = `
   varying vec2 vUv;
@@ -43,7 +43,9 @@ const fragmentShader = `
     // The tile twice, turned and at another size, so it never shows as one.
     vec3 near = texture2D(grain, vPlace.xz * 1.7).rgb;
     vec3 broad = texture2D(grain, vec2(vPlace.z * 0.83 - vPlace.x * 0.21, vPlace.x * 0.83 + vPlace.z * 0.21) * 0.55).rgb;
-    vec2 slope = vec2(near.x - 0.5, 0.5 - near.y) * 1.1 + vec2(0.5 - broad.y, broad.x - 0.5) * 0.9;
+    near.xy -= 0.5;
+    broad.xy -= 0.5;
+    vec2 slope = near.xy * 1.0 + vec2(broad.y * 0.83 - broad.x * 0.21, broad.x * 0.83 + broad.y * 0.21) * 0.9;
     vec3 coarse = normalize(texture2D(facing, vUv).xzy * 2.0 - 1.0);
     vec3 normal = normalize(coarse + vec3(slope.x, 0.0, slope.y));
 
@@ -53,6 +55,9 @@ const fragmentShader = `
     float sun = reach.r * clamp(max(dot(normal, toSun), 0.0) / max(dot(coarse, toSun), 0.14), 0.0, 2.2);
     float speckle = mix(near.b, broad.b, 0.35);
     vec3 color = texture2D(rock, vUv).rgb * (0.50 + speckle);
+
+    // Sierra granite: paler and greyer than the boulder that was scanned.
+    color = mix(vec3(dot(color, vec3(0.3, 0.59, 0.11))), color, 0.55) * vec3(1.86, 1.88, 1.96);
 
     vec3 lit = color * (sun * sunColor + reach.g * (0.7 + 0.3 * normal.y) * skyColor);
     // Off its surface: the sun, sharper on flecks of mica; and the horizon, at a low angle.

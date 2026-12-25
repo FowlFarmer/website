@@ -284,7 +284,7 @@ export function createGlowLayer(renderer, scene, camera) {
     renderer.autoClear = autoClear;
     scene.background = background;
   };
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
   composer.renderToScreen = false;
   composer.addPass(scenePass);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 0.9);
