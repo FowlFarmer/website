@@ -49,7 +49,7 @@ def hull(name, x0, x1, y, deep, tall, r, step=0.045):
         for i in range(nu):
             for j in range(nv): c = [first + i * (nv + 1) + j, first + (i + 1) * (nv + 1) + j, first + (i + 1) * (nv + 1) + j + 1, first + i * (nv + 1) + j + 1]; faces.append(c if (axis != 1) == (side > 0) else c[::-1])
     me = bpy.data.meshes.new(name + ' hull'); me.from_pydata(at, [], faces); plain = bpy.data.materials.new('Leaves'); plain.use_nodes = True; me.materials.append(plain); me.shade_smooth()
-    o = bpy.data.objects.new(name + ' hull', me); o.hide_render = True; bpy.context.scene.collection.objects.link(o); return o
+    o = bpy.data.objects.new(name + ' hull', me); o.visible_shadow = o.visible_diffuse = o.visible_glossy = o.visible_camera = False; bpy.context.scene.collection.objects.link(o); return o
 
 
 def furnish(kit, art, cars, bake, only=()):
@@ -287,7 +287,7 @@ def furnish(kit, art, cars, bake, only=()):
     for z in (1.98, 2.66, 3.34): turned('Galvanised', (0, 0, z), [(thick(z) + 0.012, 0), (thick(z) + 0.0145, 0.002), (thick(z) + 0.0145, 0.014), (thick(z) + 0.012, 0.016)], sides=32)
     turned('Galvanised', (0, 0, 4.92), [(thick(5) + 0.001, 0), (thick(5) + 0.006, 0.002), (thick(5) + 0.006, 0.04), (thick(5) + 0.001, 0.042)], sides=32)
     rod('Galvanised', (0, -0.12, 4.94), (-0.10, -0.60, 5.12), 0.019, 10); box('Bin grey', (-0.14, -0.78, 5.14), (0.17, 0.42, 0.055)); box('Lamp face', (-0.14, -0.80, 5.109), (0.12, 0.32, 0.006)); cable([(0.02, -0.14, 7.3), (0.03, -0.15, 6.0), (0, -0.16, 5.0), (-0.08, -0.52, 5.11)], 0.007)
-    WINDOWS['pole-foot'] = (0, 4.42); WINDOWS['pole-head'] = (4.42, 12.1)
+    WINDOWS['pole-foot'] = (0.15, 4.42); WINDOWS['pole-head'] = (4.42, 12.1)
     # The shop's own supply comes in at a little mast on its roof, down a pipe to the meter.
     on('mast', (-9.36, -4.72, 0)); rod('Galvanised', (0, 0, 4.3), (0, 0, 5.28), 0.024, 10); bent('Galvanised', [(0, 0, 5.28), (0.03, -0.02, 5.34), (0.08, -0.05, 5.32)], 0.024, 10); turned('Porcelain', (-0.05, -0.03, 5.08), [(0.022, 0), (0.034, 0.01), (0.022, 0.03), (0.034, 0.05), (0.022, 0.06)]); cable([(-0.05, -0.03, 5.1), (0.02, -0.12, 5.0), (0.08, -0.08, 5.18), (0.08, -0.05, 5.31)], 0.010)
     for z in (4.36, 4.66): box('Galvanised', (0, 0.03, z), (0.10, 0.04, 0.03))
@@ -295,7 +295,7 @@ def furnish(kit, art, cars, bake, only=()):
     json.dump(wires, open(f"{kit['OUT']}/wires.json", 'w'))
 
     # --- The road's edge is level, and drawn into the ground itself (draw-road-edge.py): only what grows there.
-    high = 0.0
+    high = 0.15                 # the pavement behind the kerb, which all of these stand on
     on('weeds')
     def tuft(at, size):
         """One plant of a scan's several, stood where it's wanted."""
@@ -367,7 +367,36 @@ def furnish(kit, art, cars, bake, only=()):
             if kerb_top(rx) > 0.17: box('Galvanised old', (rx, KERB + 0.075, 0.190), (0.11, 0.085, 0.022)); box('Amber', (rx, KERB + 0.030, 0.191), (0.085, 0.006, 0.015))
         for k in range(int((right - left) * 0.25)):      # what's taken root behind it and in its joints
             rx = dice(left, right)
-            if kerb_top(rx) > 0.1: prop('weed_plant_02', (rx, KERB + 0.20, 0), dice(0, 360), dice(0.14, 0.26))
+            if kerb_top(rx) > 0.1: prop('weed_plant_02', (rx, KERB + 0.20, high - 0.01), dice(0, 360), dice(0.14, 0.26))
+
+    # --- The pavement it holds up: concrete flags, half a metre by a third, laid level to the kerb's top and
+    # sinking with it to the ways in; a yellow line of raised studs to follow by foot or stick, as every one here
+    # has; and an edging along its back, a step down to the car park.
+    skin('Flags', '8f8d86', 'concrete_pavement', 1.6, 0.88, punch=1.15, much=0.65, deep=0.004, dirt=0.25, runs=0.0, keep=0.25); skin('Flags dark', '7d7b75', 'concrete_pavement', 1.6, 0.88, punch=1.15, much=0.65, deep=0.004, dirt=0.25, runs=0.0, keep=0.25)
+    skin('Studs', 'c99a1c', 'brushed_concrete', 0.6, 0.75, punch=1.3, much=0.6, deep=0.002, dirt=0.35, runs=0.0); skin('Bedding', '3b3833', 'concrete_layers', 0.5, 1.0, punch=1.3, dirt=0.5, runs=0)
+    FRONT, BACK, GUIDE = KERB + 0.175, -21.05, -22.93
+    def flag(name, x0, x1, y0, y1, gap=0.004):
+        lift = lambda x: kerb_top(x) - 0.028 + (0 if name == 'Studs' else dice(-0.0012, 0.0012)); a, b_ = x0 + gap, x1 - gap; c, d = y0 + gap, y1 - gap; za, zb = lift(a), lift(b_); e = 0.004
+        add(name, [(a, c, za - e), (b_, c, zb - e), (b_, d, zb - e), (a, d, za - e), (a + e, c + e, za), (b_ - e, c + e, zb), (b_ - e, d - e, zb), (a + e, d - e, za), (a, c, za - 0.03), (b_, c, zb - 0.03)], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (8, 9, 1, 0)])
+        return za, zb
+    for part, (left, right) in enumerate(((-29.0, -17.9), (-13.1, -6.05), (3.55, 14.5))):
+        on(f'walk {part}'); rows_ = [FRONT + (GUIDE - 0.15 - FRONT) * k for k in (0, 1)]; y = GUIDE + 0.15
+        while y < BACK - 0.20: rows_.append(y); y += 0.30
+        bands = [(FRONT, GUIDE - 0.15)] + [(q, q + 0.30) for q in rows_[2:]]
+        n_x = int((right - left) / 0.30)
+        for r_, (y0, y1) in enumerate(bands):
+            x = left - (0.30 if r_ % 2 else 0)
+            while x < right:
+                a, b_ = max(left, x), min(right, x + 0.60)
+                if b_ - a > 0.05: flag('Flags dark' if random.random() < 0.22 else 'Flags', a, b_, y0, y1)
+                x += 0.60
+        for k in range(n_x):            # thirty by thirty, four bars to each
+            x = left + k * 0.30; za, zb = flag('Studs', x, x + 0.30, GUIDE - 0.15, GUIDE + 0.15, 0.003)
+            for q in range(4): yy = GUIDE - 0.105 + q * 0.070; add('Studs', [(x + 0.015, yy - 0.014, za), (x + 0.285, yy - 0.014, zb), (x + 0.285, yy + 0.014, zb), (x + 0.015, yy + 0.014, za), (x + 0.020, yy - 0.008, za + 0.005), (x + 0.280, yy - 0.008, zb + 0.005), (x + 0.280, yy + 0.008, zb + 0.005), (x + 0.020, yy + 0.008, za + 0.005)], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+        for k in range(int((right - left) / 0.6)):      # the back edging, and what they all lie on
+            x = left + k * 0.6; a, b_ = kerb_top(x + 0.003), kerb_top(x + 0.597)
+            add('Kerb concrete', [(x + 0.003, BACK, 0), (x + 0.597, BACK, 0), (x + 0.597, BACK + 0.10, 0), (x + 0.003, BACK + 0.10, 0), (x + 0.003, BACK, a - 0.02), (x + 0.597, BACK, b_ - 0.02), (x + 0.597, BACK + 0.10, b_ - 0.02), (x + 0.003, BACK + 0.10, a - 0.02)], [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+            add('Bedding', [(x, FRONT - 0.01, a - 0.036), (x + 0.6, FRONT - 0.01, b_ - 0.036), (x + 0.6, BACK + 0.01, b_ - 0.036), (x, BACK + 0.01, a - 0.036)], [(0, 1, 2, 3)])
 
     # --- A guard rail, as along any road here: three pipes on posts, white, rust coming through.
     skin('Rail white', 'dedcd3', 'green_metal_rust', 0.42, 0.45, punch=1.5, much=0.85, deep=0.003, chips=0.85, dirt=0.55, runs=0.65)
@@ -379,7 +408,7 @@ def furnish(kit, art, cars, bake, only=()):
         for z in (0.30, 0.52, 0.74):
             bent('Rail white', [(x0 - 0.22 + (x1 - x0 + 0.44) * k / 24, y - 0.088 + noise.noise(Vector((k * 0.6 + x0, z * 9, 0))) * 0.012, z + noise.noise(Vector((k * 0.5, z * 9, x0))) * 0.006) for k in range(25)], 0.0243, 14)
             for px in (x0 - 0.22, x1 + 0.22): turned('Rail white', (px, y - 0.088, z), [(0.0, -0.012), (0.018, -0.008), (0.0255, 0), (0.0255, 0.01)] if px < x0 else [(0.0255, -0.01), (0.0255, 0), (0.018, 0.008), (0.0, 0.012)], 'x', 14)
-    on('rail left'); railing(-20.75, -18.95); on('rail right'); railing(5.0, 13.4)
+    on('rail left', (0, 0, high)); railing(-20.75, -19.35); on('rail right', (0, 0, high)); railing(5.0, 13.4)
 
     # --- Low hedges behind it: a scanned shrub set close, and clipped, everything past the shears' line gone.
     def hedges():
@@ -409,10 +438,10 @@ def furnish(kit, art, cars, bake, only=()):
     if not only or 'shade' in only or any('hedge' in name for name in only): hedges()         # slow: only when they're wanted
 
     # --- A bin by the bus stop.
-    on('stop bin', (-21.02, -22.35, 0), 24); prop('metal_trash_can', (-21.02, -22.35, 0), 24, 1.0)
+    on('stop bin'); prop('metal_trash_can', (-20.0, -22.25, high), 8, 0.92)
 
     # --- Where one waits for the bus to the lake, across from the mountain: after the shelters by country roads.
-    on('bus stop', (-23.25, -22.0, 0), 3)
+    on('bus stop', (-23.25, -22.0, high), 3)
     def bill(x, y, z, w, h, u0, v0, u1, v1): add('Bus sign', [(x - w / 2, y, z - h / 2), (x + w / 2, y, z - h / 2), (x + w / 2, y, z + h / 2), (x - w / 2, y, z + h / 2)], [(0, 1, 2, 3)], [(a / 1024, 1 - b / 1024) for a, b in ((u0, v1), (u1, v1), (u1, v0), (u0, v0))])
     wide, deep_, tall = 2.5, 1.25, 2.22
     box('Kerbstone', (0, 0, 0.03), (wide + 0.3, deep_ + 0.3, 0.06))
@@ -703,6 +732,9 @@ def part_seen(kit, each, printed=True):
     import bmesh
     from mathutils.bvhtree import BVHTree
     eye = kit['EYE']; views = [Vector((eye.x + x, eye.y, z)) for x in (0, -SWAY, SWAY) for z in (eye.z, -eye.z)]
+    # Scanned things share a mesh and stand where their own frame says: each its own, where it stands.
+    bpy.context.view_layer.update()
+    for o in each: o.data = o.data.copy(); o.data.transform(o.matrix_world); o.matrix_world = Matrix.Identity(4)
     corners, faces = [], []
     for o in each:
         if kind_of(o.data.materials[0]) == 'glass': continue         # seen through
@@ -827,7 +859,7 @@ def modelled(kit, names):
             only(part)
             if len(part) > 1: bpy.ops.object.join()
             o = part[0]; o.name = o.data.name = f'{name}|{kind}'; full = sum(len(q.vertices) - 2 for q in o.data.polygons)
-            most = {'pole': 16000, 'bicycles': 22000, 'hatch': 16000, 'van': 13000, 'lorry': 13000}.get(name, 9000 if name not in hulls else 10 ** 9)
+            most = {'pole': 16000, 'bicycles': 22000, 'hatch': 48000, 'van': 13000, 'lorry': 13000}.get(name, 9000 if name not in hulls else 10 ** 9)
             if full > most: thin = o.modifiers.new('Thin', 'DECIMATE'); thin.ratio = most / full; bpy.ops.object.modifier_apply(modifier='Thin')
             o.data.uv_layers['UVMap'].active_render = True; o.data.uv_layers.new(name='Baked'); o.data.uv_layers.active = o.data.uv_layers['Baked']
             bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(66)); bpy.ops.uv.pack_islands(margin=0.004); bpy.ops.object.mode_set(mode='OBJECT')

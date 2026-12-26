@@ -10,7 +10,7 @@ and mountain, then the store's street, then the falling petals.
 | `lawson-dusk.glb`, `rider-light.bin` | The store and its street, and the light on them and the rider | `scripts/blender/bake_lawson_dusk.py`, `scripts/assets/pack-lawson-dusk.mjs` | `lawsonStreet.js`, `bakedLight.js` |
 | `town*.webp` | The houses and trees behind and the inside of the shop, path-traced once from where the camera stands and stood up at their real distances | `scripts/blender/render_town.py`, `render_shop.py`, `scripts/assets/pack-lawson-town.mjs` | `lawsonTown.js` |
 | the same files | The cars, bicycles, poles, guards and notices on the tarmac, done the same way, and their shadows on it (in `lot.webp`) | `scripts/blender/render_forecourt.py`, `scripts/assets/draw-street-signs.py` | `lawsonTown.js` |
-| `solid.glb` | What stands near and has depth, as real shapes: only what the view can show of each, its colour and soft light in its corners. So far the Swift | `scripts/blender/render_forecourt.py` (`solid:`), `scripts/assets/pack-solid.mjs` | `solidThings.js` |
+| `solid.glb`, `things.glb` | What stands on the street, as models: only what the view can ever show of each. The Swift's colour and light are in its corners; the rest wear pictures of theirs | `scripts/blender/render_forecourt.py` (`solid:`, `model:`), `scripts/assets/pack-solid.mjs`, `pack-models.mjs` | `solidThings.js` |
 | in `lawsonTown.json` | The washing on the houses, as cloth, and where their stoves smoke | `scripts/blender/house_clutter.py`, `scripts/assets/pack-lawson-town.mjs` | `lawsonTown.js`, `wind.js` |
 | `edge.webp` | The road's edge, level as the real one's is: slotted drain, footway, old blocks, gratings, worn line; drawn into the ground | `scripts/assets/draw-road-edge.py` | `lotSurface.js` |
 | `lot.webp`, `shade.webp`, `asphalt-*.webp` | The car park's light and paint, the shadows everything casts on it, and its surface | the same two | `lotSurface.js` |
@@ -63,6 +63,8 @@ python3 scripts/assets/draw-road-edge.py $TEXTURES NotoSansJP.ttf public/models/
 $TOWN forecourt $SKY $WORK/forecourt 40 $TEXTURES 4200 $WORK $CARS $WORK/bake
 mkdir -p $WORK/solid && $TOWN forecourt $SKY $WORK/solid 80 $TEXTURES 4200 $WORK $CARS $WORK/bake solid:swift
 node scripts/assets/pack-solid.mjs $WORK/solid/solid.glb
+# The rest as models, a few at a time (memory): $TOWN forecourt ... $WORK/models 48 ... "model:lorry" "model:kerb 0" ...
+node scripts/assets/pack-models.mjs $WORK/models
 node scripts/assets/pack-lawson-town.mjs $WORK $WORK $WORK/forecourt
 node scripts/assets/pack-lawson-dusk.mjs $WORK/bake <asphalt folder> $WORK $WORK/forecourt
 ```

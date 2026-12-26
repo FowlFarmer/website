@@ -815,6 +815,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         -view.x - margin, -(viewportHeight - view.y - view.height) - margin,
         viewportWidth + margin * 2, viewportHeight + margin * 2,
       );
+      worldCamera.position.y += journey.view.lift;
       worldCamera.rotateX(journey.view.rise);
       worldCamera.updateMatrixWorld();
     };

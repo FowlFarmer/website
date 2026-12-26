@@ -7,6 +7,7 @@ import { MathUtils } from 'three';
 // once but for their skies.
 const SECONDS = 1.55;
 const RISE = 0.60; // radians up from the street, clear of its poles
+const LIFT = 10; // and how far, over the wires
 const DROP = 0.23; // and down onto the valley, whose sky was photographed no higher
 const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 const { clamp, smoothstep } = MathUtils;
@@ -14,13 +15,14 @@ const { clamp, smoothstep } = MathUtils;
 export function createJourney() {
   let at = 0; // 0 at the shop, 1 on the ledge
   let blown = 0; // seconds of wind the gusts have added
-  const view = { home: 1, away: 0, guest: 0, rise: 0, drop: 0, sink: 0, moving: false, blown: 0 };
+  const view = { home: 1, away: 0, guest: 0, rise: 0, lift: 0, drop: 0, sink: 0, moving: false, blown: 0 };
   const see = () => {
     const p = ease(at);
     view.away = smoothstep(p, 0.38, 0.62); // how much of the sky is the other's
     view.home = view.away < 1 ? 1 : 0;
     view.guest = smoothstep(p, 0.66, 0.97); // the kitsune, coming up into view
     view.rise = RISE * clamp(p * 2, 0, 1);
+    view.lift = LIFT * clamp(p * 2, 0, 1) ** 2;
     view.drop = DROP * (1 - clamp(p * 2 - 1, 0, 1));
     view.sink = (1 - clamp(p * 2 - 1, 0, 1)) ** 2; // of the screen's height, how far below his place he still is
     view.moving = at > 0 && at < 1;
