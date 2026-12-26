@@ -12,6 +12,9 @@ const FOOT = 0.77; // 1,700 m above the sea, from our 935
 const THICK = 0.78; // the tallest reach 2,500 m
 const MIDDLE = FOOT + THICK * 0.35; // where most of it is: what the sliding between panoramas goes by
 
+// Where it may be, either side of the mountain, as tangents.
+export const REACH = { west: -0.62, east: 0.28 };
+
 const marchShader = (steps) => `
   precision highp float;
   precision highp sampler3D;
@@ -23,8 +26,8 @@ const marchShader = (steps) => `
   ${PANORAMA_GLSL}
   const vec3 SUN = vec3(0.852, 0.105, -0.512);
   const float FOOT = ${FOOT.toFixed(3)}, THICK = ${THICK.toFixed(3)};
-  // Where it may be, either side of the mountain (tangents); and which patch is passing as the page opens.
-  const float WEST = -0.62, EAST = 0.28, PATCH = 0.55;
+  // (PATCH: which is passing as the page opens.)
+  const float WEST = ${REACH.west.toFixed(3)}, EAST = ${REACH.east.toFixed(3)}, PATCH = 0.55;
 
   // How much of it there is over a place, before its shape: in wide banks that come and go; most
   // round the mountain, whose slopes lift the damp air into cloud; and parted, by luck, before it.
