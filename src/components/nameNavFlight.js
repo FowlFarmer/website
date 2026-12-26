@@ -56,6 +56,9 @@ const ITEMS_FADE_IN_MS = 420;
 // The flight that owns the bar's formation now: one cleaning up late (landing after its page left)
 // mustn't undo a newer one's.
 let latestFlight = 0;
+// Flights still alive. A page's flight can outlive it (the name flies up as the quests open); if the
+// visitor comes straight back, the new page's flight retires it, so two never draw a bar at once.
+const liveFlights = new Set();
 // How far a bar tile's claim can vary, as a fraction of the tile size.
 const TILE_IRREGULARITY = 0.45;
 // Flight time (not eased distance) from which a piece takes its landing shape. It becomes a petal
@@ -84,7 +87,11 @@ function pairInRows(items, rows, x, y) {
 }
 
 export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMode, hoverIdle, quietHover, onBanner }) {
+  liveFlights.forEach((flight) => flight.destroy());
   const flightId = ++latestFlight;
+  // A retired flight (destroyed, or superseded by a newer one) mustn't touch the shared bar state.
+  let dead = false;
+  const publish = (patch) => { if (!dead && flightId === latestFlight) setNavFormation(patch); };
   const context = canvas.getContext('2d');
   // phase: 'banner' (the name shows), 'forming', 'bar' (the menu bar shows), 'clearing'
   // (bar items fading out before it breaks up), 'dissolving' (petals flying home).
@@ -232,7 +239,7 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
     phase = direction === 'up' ? 'forming' : 'dissolving';
     const up = direction === 'up';
     // Turned back mid-flight, the items shown early go again.
-    if (!up && itemsEarly) setNavFormation({ items: false });
+    if (!up && itemsEarly) publish({ items: false });
     itemsEarly = false;
     // Each piece's weight: its share of the ranking by area, 0 the lightest to 1 the heaviest. Up,
     // the lightest leave first; down, the heaviest land first.
@@ -347,7 +354,7 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
     // formed, its own background still clear: App.css).
     if (up && !itemsEarly && landed >= ITEMS_AT_LANDED * pieces.length) {
       itemsEarly = true;
-      setNavFormation({ items: true });
+      publish({ items: true });
     }
     if (flying) {
       animationFrame = window.requestAnimationFrame(step);
@@ -356,11 +363,11 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
     if (up) {
       phase = 'bar';
       // The canvas already paints the finished bar; hold it a frame while the real bar mounts.
-      setNavFormation({ bar: true });
+      publish({ bar: true });
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
         if (phase !== 'bar') return;
         clear();
-        setNavFormation({ items: true });
+        publish({ items: true });
         const done = onFormed;
         forced = false;
         onFormed = null;
@@ -409,7 +416,7 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
       } else if (phase === 'clearing') {
         window.clearTimeout(clearTimer);
         phase = 'bar';
-        setNavFormation({ items: true });
+        publish({ items: true });
       }
       return;
     }
@@ -418,13 +425,13 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
       launch('down');
     } else if (phase === 'bar') {
       phase = 'clearing';
-      setNavFormation({ items: false });
+      publish({ items: false });
       clearTimer = window.setTimeout(() => {
         preparePieces();
         prepareBar();
         placeInBar();
         draw();
-        setNavFormation({ bar: false });
+        publish({ bar: false });
         launch('down');
       }, ITEMS_FADE_OUT_MS);
     }
@@ -434,7 +441,7 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
   window.addEventListener('resize', resize);
   const stopFollowingScroll = onPageScroll(update);
   if (phase === 'bar') glyphs.forEach((_, index) => setGlyphMode(index, 'nav'));
-  setNavFormation({ managed: true, bar: phase === 'bar', items: phase === 'bar' });
+  publish({ managed: true, bar: phase === 'bar', items: phase === 'bar' });
 
   function destroy() {
     cancelIdle(barTask);
@@ -446,12 +453,14 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
     window.removeEventListener('resize', resize);
     stopFollowingScroll();
     if (flightId === latestFlight) setNavFormation({ managed: false, bar: false, items: false });
+    dead = true;
+    liveFlights.delete(api);
     canvas.width = 0;
     canvas.height = 0;
     canvas.remove();
   }
 
-  return {
+  const api = {
     busy: () => phase !== 'banner' || pendingForm,
     // Form the bar now, whatever the scroll, then call `done` once its items show.
     formNow(done) {
@@ -469,7 +478,7 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
       } else if (phase === 'clearing') {
         window.clearTimeout(clearTimer);
         phase = 'bar';
-        setNavFormation({ items: true });
+        publish({ items: true });
         forced = false;
         onFormed = null;
         done();
@@ -492,5 +501,6 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
     },
     destroy,
   };
+  liveFlights.add(api);
+  return api;
 }
-
