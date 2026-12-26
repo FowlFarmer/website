@@ -40,7 +40,7 @@ VIEWPOINT = (37.75623, -119.59290, 2113 + 2.4)  # latitude, longitude, eye heigh
 CLEAN_ZONE = 420
 # The camera the light is baked from: wide enough for every screen shape and the mouse's turn.
 # optimize-yosemite.mjs passes it on to the page (yosemiteBackdrop.js) in yosemite.json.
-BAKE = dict(yaw=101.0, pitch=-4.5, fov=36.0, width=5632, height=2816)
+BAKE = dict(yaw=104.7, pitch=-4.5, fov=36.0, width=6528, height=2816)
 # Low, and across the view from the right: every ridge catches it, and throws a long shadow leftward.
 SUN = dict(azimuth=257.0, elevation=6.0)
 SUNLIGHT = (1., .27, .03)
@@ -56,7 +56,7 @@ SKY_TURN = 185.6 + 90 - SUN['azimuth']
 TILE = ('https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_YosemiteNP_2019_D19/TIFF/'
         'USGS_1M_11_x27y{}_CA_YosemiteNP_2019_D19.tif')
 WINDOW = (270300, 4176000, 277600, 4182900)
-FAR_TILES = dict(zoom=14, west=-119.66, north=37.79, columns=8, rows=6)
+FAR_TILES = dict(zoom=14, west=-119.66, north=37.79, columns=10, rows=8)
 
 
 def tile_xy(lat, lon, zoom):
@@ -1083,7 +1083,7 @@ def layout():
     scrub *= 1 - bald
     # A forest: spots at random over the ground, kept where it's wooded and the eye can see them.
     rng = np.random.default_rng(5)
-    count = 4400000
+    count = round(63700 * (last - first))
     spots_a, spots_r = rng.uniform(first, last, count), np.sqrt(rng.uniform(CLEAN_ZONE ** 2, 11200 ** 2, count))
     column = np.clip(((spots_a - first) / .03).round().astype(int), 0, len(azimuths) - 1)
     reach = np.hypot(grid[..., 0], grid[..., 1])

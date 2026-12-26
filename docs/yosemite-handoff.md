@@ -157,7 +157,7 @@ Then copy the new file sizes into `EXPECTED_BYTES` in `src/components/sceneFiles
 
 - `build-yosemite.py WORK grade` redoes exposure, contrast, colour and **haze** from the last render, in about a minute.
   Knobs: `EXPOSURE`, `AIR`, `develop()`.
-- High sky: `SUNSET` in `build-yosemite.py`, then its `sky` stage (about 40 s) and `optimize-yosemite.mjs WORK 64000 sky`. Its turn follows `SUN`:
+- High sky: `SUNSET` in `build-yosemite.py`, then its `sky` stage (about 40 s) and `optimize-yosemite.mjs WORK 71000 sky`. Its turn follows `SUN`:
   don't pick a prettier side of the capture, or its light stops agreeing with the rock.
 - Low clouds, live in `yosemiteClouds.js`: `SUN` and `LIT`, `WIND`, `START` (the moment it opens on), `LENS`,
   `KINDS` (count, shape, density: the owner's own, set with the `clouds` sliders that the page shows anywhere but the live site), `weather()` for where the banks are, `banks()` for their shape. Judge several moments, not one: `sky-snap.mjs OUT.png SECONDS`.
