@@ -5,7 +5,7 @@ import { MathUtils } from 'three';
 // goes by with the petals, and up there, with nothing else in sight, one sky becomes the other; then it comes
 // down on Half Dome, and the kitsune with it. Going home is the same way back. So the two are never drawn at
 // once but for their skies.
-const SECONDS = 1.55;
+const SECONDS = 4;
 const RISE = 0.60; // radians up from the street, clear of its poles
 const LIFT = 10; // and how far, over the wires
 const DROP = 0.23; // and down onto the valley, whose sky was photographed no higher
@@ -37,7 +37,7 @@ export function createJourney() {
       const goal = away ? (ready ? 1 : 0.5) : 0;
       const reach = still ? 1 : seconds / SECONDS;
       at = at < goal ? Math.min(goal, at + reach) : Math.max(goal, at - reach);
-      if (at > 0 && at < 1) blown += seconds * 4.5 * Math.sin(Math.PI * at);
+      if (at > 0 && at < 1) blown += seconds * 3 * Math.sin(Math.PI * at);
       return see();
     },
   };

@@ -38,7 +38,10 @@ import { usePersistentAnalytics } from './persistentAnalytics.js';
 // Route changes fade the page out, swap it while it's invisible (back at the top), then fade the
 // new page in. One persistent <main> carries the fade, so a page never appears before its fade-in
 // starts or blinks as it ends (mounting a fresh animated element per page did both).
-const PAGE_FADE_MS = 350;
+const PAGE_FADE_MS = 700;
+// Home from the quests, the page comes in slower, as the view comes down on the shop (scene/journey.js)
+// and the menu bar's petals settle into the name.
+const HOMECOMING = '1500ms ease-in-out 1100ms';
 // Only these paths render pages. Redirect-only and unknown paths have no page to fade out.
 const PAGE_PATHS = new Set([
   '/self', '/quests', '/contact', '/analytics', '/lab/experience',
@@ -56,6 +59,7 @@ function FadeRoutes() {
   const location = useLocation();
   const [shown, setShown] = useState(location);
   const [leaving, setLeaving] = useState(false);
+  const [homecoming, setHomecoming] = useState(false);
   const mainRef = useRef(null);
   const scrollerRef = useRef(null);
   // The page's scroller needs the backdrop's copy for its glass, except the phone quests page's,
@@ -102,6 +106,7 @@ function FadeRoutes() {
       main.removeEventListener('transitionend', onFaded);
       window.clearTimeout(fallback);
       pageScrollTo({ top: 0, behavior: 'instant' });
+      setHomecoming(shown.pathname === '/quests' && location.pathname === '/self');
       setShown(location);
       setLeaving(false);
     };
@@ -122,7 +127,7 @@ function FadeRoutes() {
     <main
       ref={mainRef}
       className={`main-content${shown.pathname === '/avalon' ? ' main-content--archive' : ''}`}
-      style={{ opacity: leaving ? 0 : 1, transition: `opacity ${PAGE_FADE_MS}ms ease-in-out` }}
+      style={{ opacity: leaving ? 0 : 1, transition: `opacity ${homecoming && !leaving ? HOMECOMING : `${PAGE_FADE_MS}ms ease-in-out`}` }}
     >
       <Routes location={shown}>
         <Route path="/" element={<Navigate to="/self" replace />} />
