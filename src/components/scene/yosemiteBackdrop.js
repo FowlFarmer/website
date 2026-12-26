@@ -100,6 +100,17 @@ const terrainFragment = `
     gl_FragColor = vec4(color, clamp((baked.a - 0.15) / 0.85, 0.0, 1.0));
   }`;
 
+// How far either way the picture reaches, in degrees, less a little.
+const REACH = THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(BAKE.fov / 2)) * (BAKE.width / BAKE.height))) - 0.7;
+// Eases to a stop short of `most`, instead of running into it.
+const SOFT = 0.8;
+const upTo = (value, most) => (value > most + 20 * SOFT ? most : most - SOFT * Math.log1p(Math.exp((most - value) / SOFT)));
+// The nearest bearing to look on that keeps the view, `side` degrees either way of it, within the picture.
+export function withinPicture(bearing, side) {
+  const most = Math.max(REACH - side, 0);
+  return BAKE.yaw - upTo(-upTo(bearing - BAKE.yaw, most), most);
+}
+
 // `terrain` is the loaded glb; `light` its picture; `sunset` the high, far sky.
 export function createYosemiteBackdrop({ terrain, light, sunset, anisotropy = 1, mobile = false }) {
   // The picture holds finished screen colours: sampled and written untouched.
@@ -178,7 +189,8 @@ export function createYosemiteBackdrop({ terrain, light, sunset, anisotropy = 1,
     const heading = radians(bearing);
     camera.position.set(Math.cos(heading), 0, Math.sin(heading)).multiplyScalar(x * STEP.across);
     camera.position.y = y * STEP.up;
-    aim(camera, bearing + degrees(Math.atan(Math.tan(across) * lens)), PITCH + degrees(Math.atan(Math.tan(up) * lens)));
+    const side = degrees(Math.atan(Math.tan(radians(camera.fov / 2)) * camera.aspect));
+    aim(camera, withinPicture(bearing + degrees(Math.atan(Math.tan(across) * lens)), side), PITCH + degrees(Math.atan(Math.tan(up) * lens)));
     camera.updateMatrixWorld();
   };
 
