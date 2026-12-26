@@ -3,14 +3,14 @@ import * as THREE from 'three';
 // The home sky's clouds: a real evening's, photographed (scripts/assets/bake-dusk-sky.mjs), not worked out.
 // They're taken to lie on one sheet a few kilometres up, over a round Earth, and slid along it by the wind:
 // so they grow as they come over and close up toward the horizon as real ones do, for one look at a picture
-// a pixel. The wind's from the left, where the picture has more of them waiting. Every minute and
-// a half the sky has changed, slowly, for the same one further back.
+// a pixel. The wind's from the left, where the picture has more of them waiting. Every three
+// quarters of a minute the sky has changed, slowly, for the same one further back.
 const SKY = { west: -118, east: 52, foot: 1.7, top: 62 }; // degrees, as baked
-const DRIFT = 0.0105; // of the sheet's height, a second
+const DRIFT = 0.021; // of the sheet's height, a second
 // Slid far, a picture of clouds is stretched, and its sunset carried off: so never far either way.
-const TURN = 92; // seconds of it before it's changed
-const EARLY = 40; // of them before the picture's where it was taken; the page opens there
-const CHANGE = 34; // seconds the change takes
+const TURN = 46; // seconds of it before it's changed
+const EARLY = 20; // of them before the picture's where it was taken; the page opens there
+const CHANGE = 17; // seconds the change takes
 
 export const PHOTO_GLSL = `
   uniform sampler2D uPhoto;
@@ -32,7 +32,7 @@ export const PHOTO_GLSL = `
   vec3 photoSky(vec3 dir, float seconds) {
     vec2 p = onSheet(vec3(dir.x, max(dir.y, 0.030), dir.z));
     // The air up there isn't all of one speed: it rolls and stretches them, a little more each moment.
-    vec2 q = p - vec2(${DRIFT.toFixed(4)}, 0.0) * mod(seconds, ${(TURN * 40).toFixed(1)});
+    vec2 q = p - vec2(${DRIFT.toFixed(4)}, 0.0) * mod(seconds, ${(TURN * 80).toFixed(1)});
     float t = seconds * 0.045;
     p += 0.020 * vec2(sin(q.y * 4.1 + t) + 0.6 * sin(q.x * 6.7 - t * 1.4 + q.y * 3.0), sin(q.x * 3.7 - t * 1.1) + 0.6 * sin(q.y * 7.3 + t * 1.6 + q.x * 2.0))
        + 0.0055 * vec2(sin(q.y * 23.0 + t * 3.1 + q.x * 9.0), sin(q.x * 21.0 - t * 2.7 - q.y * 11.0));

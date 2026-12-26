@@ -7,9 +7,10 @@ import { PANORAMA_GLSL, createPanorama, skyPass } from './skyPanorama.js';
 // The mountain stands up through it, and hides whatever of it lies behind.
 //
 // Kilometres throughout, from the eye: x right, y up, -z ahead.
-const LOW_WIND = new THREE.Vector2(0.021, 0.006); // kilometres a second
+const LOW_WIND = new THREE.Vector2(0.042, 0.012); // kilometres a second
 const FOOT = 0.77; // 1,700 m above the sea, from our 935
 const THICK = 0.78; // the tallest reach 2,500 m
+const MIDDLE = FOOT + THICK * 0.35; // where most of it is: what the sliding between panoramas goes by
 
 const marchShader = (steps) => `
   precision highp float;
@@ -22,6 +23,8 @@ const marchShader = (steps) => `
   ${PANORAMA_GLSL}
   const vec3 SUN = vec3(0.852, 0.105, -0.512);
   const float FOOT = ${FOOT.toFixed(3)}, THICK = ${THICK.toFixed(3)};
+  // Where it may be, either side of the mountain (tangents); and which patch is passing as the page opens.
+  const float WEST = -0.62, EAST = 0.28, PATCH = 0.55;
 
   // How much of it there is over a place, before its shape: in wide banks that come and go; most
   // round the mountain, whose slopes lift the damp air into cloud; and parted, by luck, before it.
@@ -29,10 +32,21 @@ const marchShader = (steps) => `
     vec2 q = g - wind * time;
     float banks = texture(noise, vec3(q / 27.0, time / 900.0).xzy).b - 0.5;
     float rolls = texture(noise, vec3(q / vec2(9.0, 6.5), 0.4 + time / 420.0).xzy).a - 0.5;
-    float r = length(g - summit), along = dot(g, normalize(summit)), beside = length(g - normalize(summit) * along);
+    vec2 ahead = normalize(summit), right = vec2(-ahead.y, ahead.x);
+    float along = dot(g, ahead), x = dot(g, right), beside = abs(x);
+    // Lifted all along the mountain's near side, and for some way to its left, upwind.
+    float r = length(vec2(x - clamp(x, -8.0, 0.0), along - length(summit)));
     float lifted = exp(-pow((r - 6.0) / 3.4, 2.0));
     float parted = exp(-pow(beside / (0.9 + 0.10 * along), 2.0)) * smoothstep(0.0, 1.5, along) * smoothstep(13.5, 9.5, along);
-    return banks * 3.2 + rolls * 3.0 - 1.02 + 0.92 * lifted - 0.95 * parted;
+    // It comes by in patches, no two alike, with clear spells between them that leave the mountain nearly bare.
+    float line = dot(q, right) / 8.5;
+    float gap = smoothstep(-0.10, 0.62, sin(6.2832 * (line + PATCH) + 1.1 * sin(line * 2.3 + 0.7)));
+    // The wind carries it all to the right: it gathers out of nothing well to the mountain's left and thins
+    // to nothing on its right, each place always as far along as the last, so there's never a jump back.
+    float aside = x / max(along, 0.5);
+    float gathered = smoothstep(WEST + 0.06, WEST + 0.26, aside) * (1.0 - smoothstep(0.02, 0.23, aside));
+    float beyond = 1.0 - smoothstep(WEST, WEST + 0.06, aside) + smoothstep(0.22, EAST, aside);
+    return banks * 3.2 + rolls * 3.8 - 1.30 + 0.92 * lifted - 0.95 * parted - 1.9 * (1.0 - gathered) - 2.5 * beyond - 1.7 * gap;
   }
   float cloud(vec3 p, float much, float stride, bool fine) {
     float h = (p.y - FOOT) / THICK;
@@ -46,11 +60,14 @@ const marchShader = (steps) => `
     if (fine) body += (texture(noise, (q - vec3(0.0, time * 0.0060, 0.0)) / vec3(1.25, 0.8, 1.05) + 0.3).a - 0.5) * 0.95 * smoothstep(0.50, 0.14, stride)
       + (texture(noise, (q + vec3(0.0, time * 0.0075, 0.0)) / vec3(0.46, 0.30, 0.40) + 0.6).b - 0.5) * 0.55 * smoothstep(0.18, 0.06, stride);
     body = max(body, 0.0);
-    return body * 1.5;
+    return body * 0.75;
   }
   void main() {
     vec3 d = looking(vUv);
-    if (d.y < 0.014) { gl_FragColor = vec4(0.0); return; }
+    // Nor anything to work out where cover() never lets it gather.
+    vec2 ahead = normalize(summit);
+    float along = dot(d.xz, ahead), aside = dot(d.xz, vec2(-ahead.y, ahead.x));
+    if (d.y < 0.014 || along <= 0.0 || aside < WEST * along || aside > EAST * along) { gl_FragColor = vec4(0.0); return; }
     float from = FOOT / d.y, stride = THICK / d.y / float(${steps});
     vec3 light = vec3(0.0);
     float through = 1.0;
@@ -101,7 +118,9 @@ export const LOW_CLOUD_GLSL = `
     // Bent a little more each moment, so it goes on changing between one panorama and the next.
     vec2 w = (p.xz - wind * mod(uLowTime, 9000.0)) / 0.75;
     p.xz += (vec2(noise(w + vec2(uLowTime * 0.05, 5.0)), noise(w + vec2(29.0, -uLowTime * 0.045))) - 0.5) * 0.10;
-    vec2 a = spot(normalize(p - vec3(wind.x, 0.0, wind.y) * uLowBlend.x)), b = spot(normalize(p - vec3(wind.x, 0.0, wind.y) * uLowBlend.y));
+    // Slid by how far off its middle is, not its foot: else it runs ahead and is drawn back at each panorama.
+    vec3 slid = vec3(wind.x, 0.0, wind.y) * ${(FOOT / MIDDLE).toFixed(4)};
+    vec2 a = spot(normalize(p - slid * uLowBlend.x)), b = spot(normalize(p - slid * uLowBlend.y));
     vec4 cloud = mix(fourTimes(uLowBefore, a, uLowTexel.xy), fourTimes(uLowAfter, b, uLowTexel.zw), uLowBlend.z);
     float whole = clamp(cloud.a, 0.0, 0.999);
     if (whole < 0.002) return vec4(0.0);
@@ -118,7 +137,7 @@ export const LOW_CLOUD_GLSL = `
 // `block`: the noise. `summit`: Fuji's, from the eye, in kilometres (x, z); set once it's placed.
 export function createLowCloud({ block, small }) {
   const summit = { value: new THREE.Vector2(0, -20) };
-  const march = skyPass(marchShader(small ? 16 : 30), { noise: { value: block }, time: { value: 0 }, wind: { value: LOW_WIND }, summit });
+  const march = skyPass(marchShader(small ? 20 : 40), { noise: { value: block }, time: { value: 0 }, wind: { value: LOW_WIND }, summit });
   const panorama = createPanorama({ march, width: small ? 1024 : 2048, period: 5, delay: 2.5 });
   const { before, after, blend, texel } = panorama.uniforms;
   return {

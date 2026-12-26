@@ -6,7 +6,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 // slice at a time (SLICES: a graphics chip fetches and stores the whole picture for each, however few
 // rows are drawn, so slivers every frame cost far more than the clouds do), and a new one is finished every `period` seconds. In between, the page slides the
 // last two along with that layer's wind and fades from one to the other.
-const SLICES = 14;
+const SLICES = 24;
 export const VIEW = { west: -64, east: 34, top: 52 }; // degrees from straight ahead, and up
 
 // The last tatters of a cloud's edge, finer than its panorama can hold, -0.5 to 0.5 or so. Their size is
@@ -20,8 +20,8 @@ export const TATTERS_GLSL = `
     return (noise(q / sizes.x) - 0.5) + (noise(q / sizes.y + 9.0) - 0.5) * 0.62 + (noise(q / sizes.z + 3.0) - 0.5) * 0.36;
   }
   float tatters(vec3 p, vec3 wind, float time, vec3 sizes) {
-    float turn = time / 36.0, a = fract(turn), b = fract(turn + 0.5), much = 1.0 - abs(a * 2.0 - 1.0);
-    float one = tattersOnce(p - wind * (a - 0.5) * 36.0, sizes, mod(floor(turn), 61.0)), two = tattersOnce(p - wind * (b - 0.5) * 36.0, sizes, mod(floor(turn + 0.5), 61.0) + 0.5);
+    float turn = time / 18.0, a = fract(turn), b = fract(turn + 0.5), much = 1.0 - abs(a * 2.0 - 1.0);
+    float one = tattersOnce(p - wind * (a - 0.5) * 18.0, sizes, mod(floor(turn), 61.0)), two = tattersOnce(p - wind * (b - 0.5) * 18.0, sizes, mod(floor(turn + 0.5), 61.0) + 0.5);
     return (one * much + two * (1.0 - much)) / sqrt(much * much + (1.0 - much) * (1.0 - much));
   }`;
 

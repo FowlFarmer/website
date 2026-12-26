@@ -98,8 +98,10 @@ export function createDuskSky(cloudMap, { small = false } = {}) {
         // The horizon's haze, over the clouds' feet; below it, dark land.
         color = mix(color, duskGradient(vec3(dir.x, 0.012, dir.z)), 0.80 * exp(-max(dir.y, 0.0) * 24.0));
         color = mix(color, duskLand(dir), 1.0 - smoothstep(-0.007, 0.001, dir.y));
-        // The mountain's own cloud, no higher than it and close about it: elsewhere, it's the photograph's.
-        float about = (1.0 - smoothstep(0.085, 0.150, dir.y)) * smoothstep(0.935, 0.975, dot(normalize(dir.xz), normalize(uSummit)));
+        // The mountain's own cloud, no higher than it, about it and upwind of it: elsewhere, it's the photograph's.
+        vec2 ahead = normalize(uSummit), level = normalize(dir.xz);
+        float aside = dot(level, vec2(-ahead.y, ahead.x));
+        float about = (1.0 - smoothstep(0.085, 0.150, dir.y)) * smoothstep(0.80, 0.90, dot(level, ahead)) * (1.0 - smoothstep(0.22, 0.35, aside));
         if (about > 0.0) {
           vec4 low = lowCloud(dir, 1000.0) * about;
           color = color * (1.0 - low.a) + low.rgb;
