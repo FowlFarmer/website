@@ -297,11 +297,11 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const loadModelAssets = () => Promise.all([files.store, files.rider, files.solid, files.things]
       .map((url) => fromDownloads(url).then(() => loader.loadAsync(url))));
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
-    // The scene's saved framing: the default, then any pose saved from the editor.
+    // The scene's saved framing: the default, then, only where there's an editor, any pose saved from it.
     const applySavedPose = () => {
       editor.applyInitialPose(DEFAULT_SCENE_POSE);
-      const savedPose = window.localStorage.getItem(POSE_STORAGE_KEY);
-      if (savedPose && !captureMode) {
+      const savedPose = SCENE_EDITOR_ENABLED && !captureMode && window.localStorage.getItem(POSE_STORAGE_KEY);
+      if (savedPose) {
         try {
           applyFullPose(JSON.parse(savedPose));
         } catch {

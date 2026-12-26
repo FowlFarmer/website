@@ -67,7 +67,9 @@ export const TAB_LABELS = {
   store: 'Store',
   rider: 'Rider',
 };
-export const POSE_STORAGE_KEY = 'convenience-store-scene-pose-v6';
+// A new name whenever the scene's layout changes, and never one used before: a pose saved for an older
+// layout misplaces everything in this one.
+export const POSE_STORAGE_KEY = 'convenience-store-scene-pose-v7';
 export const PARALLAX_CAMERA_SWAY = { x: 0.78, y: 0.27, bob: 0.035 };
 export const PARALLAX_FOCUS_SWAY = { x: 0.33, y: 0.18 };
 // One full left-right-left cycle. Amplitude 1 matches the farthest desktop mouse.
