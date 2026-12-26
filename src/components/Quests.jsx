@@ -22,7 +22,7 @@ import './experience/experience.css';
 // Show the page anyway if the kitsune hasn't come in by then (a slow connection, a failed load).
 const REVEAL_FALLBACK_MS = 8000;
 // On phones he only starts loading on arrival, so there it waits no longer than the flight over takes.
-const PHONE_REVEAL_MS = 3200;
+const PHONE_REVEAL_MS = 1800;
 // How far down, as a fraction of the screen height, before the scroll hint goes away.
 const HINT_SCROLL_FRACTION = 0.0625;
 // Scrolled further down than this (px), a tap on him goes back up to the role card.

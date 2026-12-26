@@ -41,7 +41,7 @@ import { usePersistentAnalytics } from './persistentAnalytics.js';
 const PAGE_FADE_MS = 700;
 // Home from the quests, the page comes in slower, as the view comes down on the shop (scene/journey.js)
 // and the menu bar's petals settle into the name.
-const HOMECOMING = '1500ms ease-in-out 2700ms';
+const HOMECOMING = '1500ms ease-in-out 1200ms';
 // Only these paths render pages. Redirect-only and unknown paths have no page to fade out.
 const PAGE_PATHS = new Set([
   '/self', '/quests', '/contact', '/analytics', '/lab/experience',
