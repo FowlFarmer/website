@@ -442,7 +442,7 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
   const comeDown = () => {
     if (!arriving) return;
     arriving = false;
-    setNavFormation({ held: false });
+    publish({ held: false });
     update();
   };
 
