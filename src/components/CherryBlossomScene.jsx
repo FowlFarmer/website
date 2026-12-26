@@ -23,6 +23,7 @@ import {
   EMPTY_POSE, DEFAULT_FOG_DENSITY, DEFAULT_BACKDROP_FOG_DENSITY, DEFAULT_SCENE_POSE, OBJECT_LABELS, TAB_LABELS, POSE_STORAGE_KEY, PARALLAX_CAMERA_SWAY, PARALLAX_FOCUS_SWAY, MOBILE_YAW_PERIOD, MOBILE_PITCH_SPEED, MOBILE_PITCH_SETTLE_MS, DESKTOP_PIXEL_RATIO_CAP, FRAME_SLACK_MS, FRAME_JUDGE_SETTLE_MS, FRAME_JUDGE_FRAMES, FRAME_LATE_SHARE, FRAME_CAP_KEY, SCROLL_SETTLE_MS, FADE_MS, LAYOUT_SETTLE_MS,
 } from './scene/sceneConfig.js';
 import { createFadeLayer } from './scene/fadeLayer.js';
+import { createStreakBlur } from './scene/streakBlur.js';
 import { createPetalField, seededRandom } from './scene/petalField.js';
 import { createDuskSky } from './scene/duskSky.js';
 import { createFujiTerrain } from './scene/fujiTerrain.js';
@@ -451,6 +452,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // fades in over the photo as the store fades out. Without it, the photo stays.
     let yosemite = null;
     let yosemiteFade = null;
+    let streakBlur = null;
     let yosemiteSettled = false;
     let yosemiteGlow = 0;
     // The camera backs away from him as the page scrolls (scene/yosemiteFlight.js).
@@ -990,7 +992,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         profiler.end('store & rider');
         if (drawHome && yosemiteShown > 0) {
           yosemiteFade ??= createFadeLayer(renderer, { finished: true });
-          yosemiteFade.render(yosemite.scene, yosemite.camera, fullView, yosemiteShown);
+          yosemiteFade.render(yosemite.scene, yosemite.camera, fullView, yosemiteShown, { streaks: journey.view.streaks, flown: journey.view.flown });
         }
         renderer.autoClear = false;
         if (kitsuneShown() && !auditOff('kitsune')) {
@@ -1018,6 +1020,10 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         petalField.material.uniforms.uOpacity.value = 1 - yosemiteShown;
         if (!auditOff('petals') && yosemiteShown < 1) renderer.render(scene, camera);
         profiler.end('falling petals');
+        if (journey.view.streaks > 0) {
+          streakBlur ??= createStreakBlur(renderer);
+          streakBlur.render(journey.view.streaks, journey.view.flown);
+        }
         scene.background = background;
         if (import.meta.env.DEV) {
           const signature = `${view.x}|${view.y}|${view.width}|${view.height}`;
@@ -1053,6 +1059,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       street?.dispose();
       duskSky?.dispose();
       yosemiteFade?.dispose();
+      streakBlur?.dispose();
       yosemite?.dispose();
       document.documentElement.style.removeProperty('--yosemite-shown');
       delete document.documentElement.dataset.yosemiteFlight;
