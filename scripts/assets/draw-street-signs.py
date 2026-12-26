@@ -87,6 +87,17 @@ for i, p in enumerate((notice, eatery, inn, plate, parking, band, post, plates, 
     x, y = (i % 4, i // 4) if i < 8 else (4, i - 8); sheet.paste(Image.blend(p, Image.new('RGB', p.size, '#b9b3a6'), 0.10), (x * W, y * H))
 sheet.save(f'{OUT}/signs.png')
 
+# The bus stop: its name along the top; the round head of its post, its timetable, a poster.
+stop = Image.new('RGB', (1024, 1024), '#e8e6dd'); d = ImageDraw.Draw(stop)
+d.rectangle((0, 0, 1024, 140), fill='#1f6b45'); d.text((36, 70), '富士五湖バス', font=font(56, 800), fill='#f2f1ea', anchor='lm'); d.text((430, 70), '湖畔通り', font=font(72, 900), fill='#f2f1ea', anchor='lm'); d.text((990, 70), 'バスのりば', font=font(42, 800), fill='#f2f1ea', anchor='rm')
+d.rectangle((0, 160, 420, 580), fill='#e2571f'); d.ellipse((22, 182, 398, 558), fill='#f3f1ea'); d.pieslice((22, 182, 398, 558), 180, 360, fill='#e2571f'); d.text((210, 288), 'バスのりば', font=font(54, 900), fill='#f3f1ea', anchor='mm'); d.text((210, 426), '湖畔通り', font=font(74, 900), fill=INK, anchor='mm'); d.text((210, 500), 'KOHAN-DORI', font=font(34, 700), fill=INK, anchor='mm')
+d.rectangle((440, 160, 740, 700), fill='#f4f3ee'); d.rectangle((440, 160, 740, 224), fill='#1f6b45'); d.text((590, 192), '河口湖駅 方面', font=font(34, 800), fill='white', anchor='mm')
+for i in range(14):
+    y = 240 + i * 32; d.line((446, y, 734, y), fill='#8d928f', width=2); d.text((466, y + 16), str(6 + i), font=font(24, 800), fill='#1f6b45', anchor='mm')
+    for k, minute in enumerate(sorted(random.sample(range(0, 60, 5), random.choice((1, 1, 2, 2, 3))))): d.text((520 + k * 58, y + 16), f'{minute:02d}', font=font(22, 600), fill=INK, anchor='mm')
+d.rectangle((760, 160, 1024, 540), fill='#2b6fb3'); d.polygon([(760, 470), (850, 330), (892, 290), (934, 330), (1024, 470)], fill='#27406e'); d.polygon([(850, 330), (892, 290), (934, 330), (912, 346), (892, 330), (872, 348)], fill='#f4f4f2'); d.rectangle((760, 470, 1024, 540), fill='#e9e3d2'); d.text((892, 505), '富士五湖めぐり', font=font(32, 900), fill='#b3301f', anchor='mm'); d.text((892, 214), '一日フリー乗車券', font=font(28, 800), fill='white', anchor='mm')
+stop.save(f'{OUT}/busstop.png')
+
 lorry = Image.new('RGBA', (2048, 1024), (31, 78, 154, 0)); d = ImageDraw.Draw(lorry)
 d.text((1024, 150), '富士湖畔運送', font=font(300, 900), fill='#1d4a96', anchor='ma'); d.text((1024, 560), '山梨県南都留郡  TEL 0555-72-2222', font=font(92, 800), fill='#1d4a96', anchor='ma'); d.rectangle((140, 720, 1908, 770), fill=RED); d.rectangle((140, 790, 1908, 812), fill='#1d4a96')
 lorry.save(f'{OUT}/haulier.png')

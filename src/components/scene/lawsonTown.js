@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import layout from './lawsonTown.json';
+import { CLOTH_GLSL, createCrows, createSmoke, GUST_GLSL, windTime } from './wind.js';
 
 // The town behind the shop: houses and scanned trees path-traced under the dusk sky, once, from
 // where the camera stands (scripts/blender/render_town.py), then stood up here at their real
-// distances. The camera only ever sways a little, so they pass for solid; in one draw, unlit.
+// distances. The camera only ever sways a little, so far off they pass for solid; what's near is modelled
+// (solidThings.js). In one draw, unlit.
 // In the store's metres: x across, `y` the distance back, as in the Blender scripts.
 const EYE = { x: -3.6013, y: -49.9978, z: 3.0157 };
 
@@ -30,7 +32,8 @@ HEDGE.forEach(([from, to], run) => {
   }
 });
 
-export function createLawsonTown(atlas) {
+// `solid`: the names of what's there as a real shape instead (solidThings.js).
+export function createLawsonTown(atlas, solid = new Set()) {
   atlas.colorSpace = THREE.SRGBColorSpace;
   atlas.anisotropy = 4;
   // x from, x to, foot, top, distance back, where in the atlas, turned about, brightness.
@@ -38,22 +41,24 @@ export function createLawsonTown(atlas) {
     const off = y - EYE.y;
     return { x0: EYE.x + x0 * off, x1: EYE.x + x1 * off, z0: EYE.z + y0 * off, z1: EYE.z + y1 * off, y, rect, shade: 1 };
   };
-  const cards = Object.values(layout.layers).map(stand);
+  const cards = Object.entries(layout.layers).map(([name, layer]) => ({ ...stand(layer), name }));
   // The two drinks machines' fronts, a finger's breadth before the machines themselves.
   cards.push({ x0: -12.635, x1: -10.485, z0: 0.05, z1: 1.865, y: -4.80, rect: layout.machines, shade: 1 });
   TREES.forEach(([kind, x, y, tall, turned, sunk = 0], i) => {
     const { left, metres, rect } = layout.trees[kind];
     const size = tall / metres[1];
     const from = turned ? -left - metres[0] : left;
-    cards.push({ x0: x + from * size, x1: x + (from + metres[0]) * size, z0: -sunk, z1: tall - sunk, y, rect, turned, shade: (0.86 + ((i * 7) % 5) * 0.09) * (kind === 'leafy' ? 0.24 : 0.42) });
+    cards.push({ x0: x + from * size, x1: x + (from + metres[0]) * size, z0: -sunk, z1: tall - sunk, y, rect, turned, sway: tall * 0.022, shade: (0.86 + ((i * 7) % 5) * 0.09) * (kind === 'leafy' ? 0.24 : 0.42) });
   });
   // What stands on the tarmac and along the road (scripts/blender/render_forecourt.py); the poles at
   // the back are among the houses.
     const near = [];
-  Object.entries(layout.forecourt).forEach(([name, card]) => (name.startsWith('back pole') ? cards : near).push(stand(card)));
+  Object.entries(layout.forecourt).filter(([name]) => !solid.has(name) && !solid.has(name.split('-')[0])).forEach(([name, card]) => (name.startsWith('back pole') ? cards : near).push(stand(card)));
   const group = new THREE.Group();
   // The town's behind the shop's glass, before anything else see-through; the rest in front of it.
   group.add(createCards(cards, atlas, 'Town', -1), createCards(near, atlas, 'Forecourt', 2), createWires());
+  if (layout.flues?.length) group.add(createSmoke(layout.flues));
+  group.add(createCrows());
   return group;
 }
 
@@ -62,6 +67,7 @@ export function createLawsonTown(atlas) {
 function createWires() {
   const eye = new THREE.Vector3(EYE.x, EYE.z, -EYE.y);
   const position = [];
+  const sway = [];
   const strand = (at, r, steps, thinnest = 0.00024) => {
     let last = null;
     for (let i = 0; i <= steps; i += 1) {
@@ -72,7 +78,7 @@ function createWires() {
       if (far > 60 && thinnest < 0.0002) { last = null; continue; }
       const side = at(t + 0.4 / steps).sub(at(t - 0.4 / steps)).cross(away).setLength(THREE.MathUtils.clamp(r, far * thinnest, far * 0.00050));
       const edge = [point.clone().add(side), point.clone().sub(side)];
-      if (last) [last[0], last[1], edge[0], edge[0], last[1], edge[1]].forEach((v) => position.push(v.x, v.y, v.z));
+      if (last) [last[0], last[1], edge[0], edge[0], last[1], edge[1]].forEach((v, k) => { const s = [0, 0, 1, 1, 0, 1][k] ? t : (i - 1) / steps; position.push(v.x, v.y, v.z); sway.push(4 * s * (1 - s)); });
       last = edge;
     }
   };
@@ -90,9 +96,39 @@ function createWires() {
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  const wires = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ name: 'Wires', color: 0x17131f, side: THREE.DoubleSide }));
+  geometry.setAttribute('aSway', new THREE.Float32BufferAttribute(sway, 1));
+  const material = new THREE.MeshBasicMaterial({ name: 'Wires', color: 0x17131f, side: THREE.DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWind = windTime;
+    shader.vertexShader = `attribute float aSway;\n${GUST_GLSL}\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+      float blow = gust(position.x, 0.0);
+      transformed += aSway * vec3(0.10 * blow, 0.05 * blow * sin(uWind * 2.1 + position.y * 1.7 + position.z * 0.3) + 0.03 * blow, 0.12 * blow);`);
+  };
+  const wires = new THREE.Mesh(geometry, material);
   wires.frustumCulled = false;
   return wires;
+}
+
+// The washing: real cloth, each piece a net of corners with its own colour and the light on it, how far it
+// hangs below its line, and its own time (render_town.py, pack-lawson-town.mjs). It stands in the picture of
+// the houses it hangs from.
+function washing(name, y, add) {
+  const held = layout.washing?.[name];
+  if (!held) return;
+  const bytes = Uint8Array.from(atob(held.data), (c) => c.charCodeAt(0));
+  const view = new DataView(bytes.buffer);
+  const { columns, rows } = layout.washing;
+  const each = (columns + 1) * (rows + 1);
+  const linear = (v) => { const c = v / 255; return 2 * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); };
+  for (let first = 0; first < bytes.length / 10; first += each) {
+    const corners = Array.from({ length: each }, (_, i) => {
+      const at = (first + i) * 10;
+      return { x: view.getInt16(at, true) / 200, z: view.getInt16(at + 2, true) / 200, color: [linear(bytes[at + 4]), linear(bytes[at + 5]), linear(bytes[at + 6]), bytes[at + 7] / 255], hang: bytes[at + 8] / 255 * 1.4, own: bytes[at + 9] / 255 };
+    });
+    const faces = [];
+    for (let r = 0; r < rows; r += 1) for (let c = 0; c < columns; c += 1) { const n = r * (columns + 1) + c; faces.push(n, n + 1, n + columns + 1, n + 1, n + columns + 2, n + columns + 1); }
+    add(corners.map((c) => ({ ...c, y })), faces);
+  }
 }
 
 // Pictures stood up in one draw, the furthest first.
@@ -103,24 +139,50 @@ function createCards(cards, atlas, name, renderOrder) {
   const uv = [];
   const color = [];
   const index = [];
-  cards.forEach(({ x0, x1, z0, z1, y, rect, turned, shade }, i) => {
+  const wave = []; // cloth or picture, metres it hangs, its own time, metres its top sways
+  cards.forEach(({ name: layer, x0, x1, z0, z1, y, rect, turned, shade, sway = 0 }, i) => {
+    const first = position.length / 3;
     position.push(x0, z0, -y, x1, z0, -y, x1, z1, -y, x0, z1, -y);
     const [u0, u1] = [rect[0] + 0.5, rect[0] + rect[2] - 0.5].map((v) => v / width);
     const [v0, v1] = [rect[1] + rect[3] - 0.5, rect[1] + 0.5].map((v) => 1 - v / height);
     const [a, b] = turned ? [u1, u0] : [u0, u1];
     uv.push(a, v0, b, v0, b, v1, a, v1);
     // The atlas holds half the light (pack-lawson-town.mjs).
-    for (let corner = 0; corner < 4; corner += 1) color.push(shade * 2, shade * 2, shade * 2);
-    index.push(...[0, 1, 2, 0, 2, 3].map((corner) => i * 4 + corner));
+    for (let corner = 0; corner < 4; corner += 1) color.push(shade * 2, shade * 2, shade * 2, 1);
+    for (let corner = 0; corner < 4; corner += 1) wave.push(0, 0, (i * 0.37) % 1, corner > 1 ? sway : 0);
+    index.push(...[0, 1, 2, 0, 2, 3].map((corner) => first + corner));
+    if (layer) washing(layer, y, (corners, faces) => {
+      const from = position.length / 3;
+      corners.forEach((c) => { position.push(c.x, c.z, -y); uv.push(0, 0); color.push(...c.color); wave.push(1, c.hang, c.own, 0); });
+      index.push(...faces.map((n) => from + n));
+    });
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
+  geometry.setAttribute('aWave', new THREE.Float32BufferAttribute(wave, 4));
   geometry.setIndex(index);
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-    name, map: atlas, vertexColors: true, transparent: true, depthWrite: false, alphaTest: 0.012,
-  }));
+  const material = new THREE.MeshBasicMaterial({
+    name, map: atlas, vertexColors: true, transparent: true, depthWrite: false, alphaTest: 0.012, side: THREE.DoubleSide, forceSinglePass: true,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWind = windTime;
+    shader.vertexShader = `attribute vec4 aWave;\nvarying vec4 vWave;\nvarying vec2 vStood;\n${GUST_GLSL}\n${CLOTH_GLSL}\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vWave = aWave; vStood = position.xy;
+      if (aWave.x > 0.5) {
+        vec3 to = blown(position.x, aWave.y, aWave.z);
+        transformed.xy += to.xy;
+        vColor.rgb *= 1.0 + 0.22 * to.z;
+      } else transformed.x += aWave.w * (gust(position.x, 0.0) + 0.35 * sin(uWind * 1.3 + aWave.z * 6.3));`);
+    // A tree's twigs, stirred each on its own over the sway of the whole.
+    shader.fragmentShader = `uniform float uWind;\nvarying vec4 vWave;\nvarying vec2 vStood;\n${shader.fragmentShader}`.replace('#include <map_fragment>', `
+      if (vWave.x < 0.5) {
+        vec2 stir = vec2(sin(uWind * 2.6 + vStood.y * 1.9 + vStood.x * 0.8 + vWave.z * 6.3) + 0.6 * sin(uWind * 5.7 - vStood.x * 3.1 + vStood.y * 2.3), 0.5 * sin(uWind * 3.4 + vStood.x * 2.7));
+        diffuseColor *= texture2D(map, vMapUv + stir * min(vWave.w * 10.0, 1.0) * 2.6 / vec2(${width.toFixed(1)}, ${height.toFixed(1)}));
+      }`);
+  };
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.renderOrder = renderOrder;
   mesh.frustumCulled = false;
   return mesh;

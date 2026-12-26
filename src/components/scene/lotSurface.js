@@ -171,6 +171,15 @@ export function createLotSurface({ renderer, maps, metre, origin, reflections, a
         vec4 edge = texture2D(uEdge, clamp(along, 0.0, 1.0));
         float there = edge.a * step(abs(along.y - 0.5), 0.499) * step(abs(along.x - 0.5), 0.5);
         puddle *= 1.0 - 0.7 * there;
+        // Water standing in the gutter, and creeping along it to the gratings: a broken line of it against the
+        // kerb, wide where a length has sunk.
+        float run = vMetres.y + 23.765 + (noise(vec2(vMetres.x * 0.8, 3.0)) - 0.5) * 0.07;
+        float broad = mix(0.035, 0.205, smoothstep(0.30, 0.72, noise(vec2(vMetres.x * 0.34, 11.0)) * 0.7 + noise(vec2(vMetres.x * 1.3, 17.0)) * 0.3));
+        float gutter = smoothstep(broad, broad - 0.030, abs(run) + (noise(vMetres * vec2(5.0, 16.0)) - 0.5) * 0.045) * step(abs(along.x - 0.5), 0.5);
+        vec3 grates = abs(vMetres.x - vec3(-18.6, -5.2, 7.9));
+        gutter *= smoothstep(0.34, 0.42, min(grates.x, min(grates.y, grates.z)));
+        puddle = max(puddle, gutter);
+        damp = max(damp, smoothstep(0.42, 0.10, abs(vMetres.y + 23.80)) * 0.9);
         ground = mix(ground, edge.rgb * (0.80 + 0.45 * detail.b), there);
         ground *= mix(1.0, 0.50, damp) * mix(1.0, 0.55, puddle);
         // What the drinks machines throw on the ground before them.
@@ -193,7 +202,7 @@ export function createLotSurface({ renderer, maps, metre, origin, reflections, a
         #ifdef MIRROR
           // Drawn out toward the viewer by the asphalt's grain: long where it's dry, hardly at all in
           // a puddle, which only shivers.
-          vec2 shiver = tilt * vec2(0.003, 0.008) * mix(1.5, 0.14, wet) + puddle * vec2(noise(vMetres * vec2(3.0, 9.0) + uTime * 0.7) - 0.5, noise(vMetres * vec2(3.0, 9.0) - uTime * 0.6 + 9.0) - 0.5) * vec2(0.0008, 0.0035);
+          vec2 shiver = tilt * vec2(0.003, 0.008) * mix(1.5, 0.14, wet) + (puddle + gutter * 1.6) * vec2(noise(vMetres * vec2(3.0, 9.0) + uTime * vec2(0.7 + gutter * 1.6, 0.7)) - 0.5, noise(vMetres * vec2(3.0, 9.0) - uTime * 0.6 + 9.0) - 0.5) * vec2(0.0008, 0.0035);
           vec2 at = vMirror.xy / vMirror.w + shiver;
           float jitter = hash(gl_FragCoord.xy);
           float reach = mix(mix(0.130, 0.170, damp), 0.026, puddle);

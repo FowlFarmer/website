@@ -287,7 +287,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // The rider with 512px textures everywhere: he's drawn under ~300px tall even on a big screen,
     // and the 2048px ones took ~64 MB of GPU memory (the 2048 and 1024px versions stay, to compare
     // in the frame meter's render settings).
-    const loadModelAssets = () => Promise.all([files.store, files.rider]
+    const loadModelAssets = () => Promise.all([files.store, files.rider, files.solid, files.things]
       .map((url) => fromDownloads(url).then(() => loader.loadAsync(url))));
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     // The scene's saved framing: the default, then any pose saved from the editor.
@@ -327,9 +327,9 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       return compiled(renderer.compileAsync(modelGroup, compileCamera, scene), 'Store shaders');
     };
     // The store, its street and the rider (scene/lawsonStreet.js).
-    const setupModels = ([storeAsset, riderAsset], maps, riderLight) => {
+    const setupModels = ([storeAsset, riderAsset, solidAsset, thingsAsset], maps, riderLight) => {
       street = createLawsonStreet({
-        renderer, storeAsset, riderAsset, riderLight, maps,
+        renderer, storeAsset, solidAsset, thingsAsset, riderAsset, riderLight, maps,
         anisotropy: lowPower ? 4 : Math.min(maxAnisotropy, 8),
         reflections: true,
       });
@@ -600,7 +600,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     mount.appendChild(safeViewport);
     const measureStoreWidth = () => {
       if (!editableObjects.store) return;
-      modelGroup.rotation.y = 0;
       modelGroup.updateMatrixWorld(true);
       modelCamera.copy(camera);
       modelCamera.position.copy(baseCameraPosition);
@@ -733,6 +732,41 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     if (SHOW_FRAME_METER) applyTuning();
     const stopTuning = onTuningChange(applyTuning);
     const profiler = createFrameProfiler(renderer.getContext());
+    // Where the camera is at a moment: swaying by itself (on phones) or with the pointer, and breathing.
+    const placeCamera = (seconds) => {
+      const x = mobileLayout ? (reduceMotion ? 0 : Math.sin((seconds * Math.PI * 2) / MOBILE_YAW_PERIOD)) : pointer.x;
+      const y = mobileLayout ? scrollPitch : pointer.y;
+      camera.position.set(
+        baseCameraPosition.x + x * PARALLAX_CAMERA_SWAY.x,
+        baseCameraPosition.y - y * PARALLAX_CAMERA_SWAY.y + Math.sin(seconds * 0.18) * PARALLAX_CAMERA_SWAY.bob,
+        baseCameraPosition.z,
+      );
+      // Translate, then counter-rotate around the scene's saved focal point: depth without losing the subject.
+      parallaxFocalPoint.set(
+        baseCameraTarget.x - x * PARALLAX_FOCUS_SWAY.x,
+        baseCameraTarget.y + y * PARALLAX_FOCUS_SWAY.y,
+        baseCameraTarget.z,
+      );
+      camera.lookAt(parallaxFocalPoint);
+    };
+    // The same view as modelCamera's over the whole screen, and `margin` CSS pixels past it all round.
+    const aimWorld = (view, near, far, margin = 0) => {
+      worldCamera.copy(camera);
+      worldCamera.near = near;
+      worldCamera.far = far;
+      worldCamera.setViewOffset(
+        view.width, view.height,
+        -view.x - margin, -(viewportHeight - view.y - view.height) - margin,
+        viewportWidth + margin * 2, viewportHeight + margin * 2,
+      );
+      worldCamera.updateMatrixWorld();
+    };
+    // The mountain and the sky.
+    const drawWorld = (seconds) => {
+      fuji?.setTime(seconds);
+      worldCamera.layers.set(0);
+      renderer.render(scene, worldCamera);
+    };
     const animate = (now = performance.now()) => {
       animationFrame = window.requestAnimationFrame(animate);
       // A frame arriving a hair early (the display's timing wobbles) still counts: without the
@@ -754,59 +788,32 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         if (performanceMonitor.sample(now)) lowPerformanceRef.current?.();
       } else performanceMonitor.reset();
       const elapsed = (performance.now() - startTime) / 1000;
-      const motionTime = reduceMotion ? 0.5 : elapsed;
-      pointer.lerp(targetPointer, 0.035);
+      const held = import.meta.env.DEV ? window.__cherryScene?.held : null; // a clock stopped, for tests
+      const motionTime = reduceMotion ? 0.5 : held ?? elapsed;
+      if (held == null) pointer.lerp(targetPointer, 0.035);
       if (captureMode) pointer.set(0, 0);
       const windDt = (now - lastWindFrameAt) / 1000;
       if (mount.dataset.sceneLoaded === 'true') updateFades(Math.min(windDt, 0.05));
       warmUp();
       lastWindFrameAt = now;
-      if (!reduceMotion) {
+      if (!reduceMotion && held == null) {
         if (petalWind.step(windDt, motionTime, camera.aspect)) {
           petalField.geometry.attributes.aWindMotion.needsUpdate = true;
         }
       }
       if (editor.editing()) {
         orbitControls.update();
-        modelGroup.rotation.y = 0;
-      } else if (mobileLayout) {
-        const yaw = reduceMotion ? 0 : Math.sin((motionTime * Math.PI * 2) / MOBILE_YAW_PERIOD);
-        if (reduceMotion) {
-          targetScrollPitch = 0;
-          scrollPitch = 0;
-        } else {
-          if (now - lastScrollAt > MOBILE_PITCH_SETTLE_MS) targetScrollPitch = 0;
-          scrollPitch += (targetScrollPitch - scrollPitch) * (targetScrollPitch === 0 ? 0.06 : 0.18);
-        }
-        camera.position.set(
-          baseCameraPosition.x + yaw * PARALLAX_CAMERA_SWAY.x,
-          baseCameraPosition.y - scrollPitch * PARALLAX_CAMERA_SWAY.y
-            + Math.sin(motionTime * 0.18) * PARALLAX_CAMERA_SWAY.bob,
-          baseCameraPosition.z,
-        );
-        parallaxFocalPoint.set(
-          baseCameraTarget.x - yaw * PARALLAX_FOCUS_SWAY.x,
-          baseCameraTarget.y + scrollPitch * PARALLAX_FOCUS_SWAY.y,
-          baseCameraTarget.z,
-        );
-        camera.lookAt(parallaxFocalPoint);
-        modelGroup.rotation.y = yaw * 0.009;
       } else {
-        camera.position.set(
-          baseCameraPosition.x + pointer.x * PARALLAX_CAMERA_SWAY.x,
-          baseCameraPosition.y - pointer.y * PARALLAX_CAMERA_SWAY.y
-            + Math.sin(motionTime * 0.18) * PARALLAX_CAMERA_SWAY.bob,
-          baseCameraPosition.z,
-        );
-        // Translate with the pointer, then counter-rotate around the scene's
-        // saved focal point. This produces depth without losing the subject.
-        parallaxFocalPoint.set(
-          baseCameraTarget.x - pointer.x * PARALLAX_FOCUS_SWAY.x,
-          baseCameraTarget.y + pointer.y * PARALLAX_FOCUS_SWAY.y,
-          baseCameraTarget.z,
-        );
-        camera.lookAt(parallaxFocalPoint);
-        modelGroup.rotation.y = pointer.x * 0.009;
+        if (mobileLayout) {
+          if (reduceMotion) {
+            targetScrollPitch = 0;
+            scrollPitch = 0;
+          } else {
+            if (now - lastScrollAt > MOBILE_PITCH_SETTLE_MS) targetScrollPitch = 0;
+            scrollPitch += (targetScrollPitch - scrollPitch) * (targetScrollPitch === 0 ? 0.06 : 0.18);
+          }
+        }
+        placeCamera(motionTime);
       }
       petalField.material.uniforms.uTime.value = motionTime;
       petalField.material.uniforms.uAspect.value = camera.aspect;
@@ -835,48 +842,34 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           mobileLayout ? 0.9 : 0.6,
           modelView,
         );
+        // Up a little from the authored crop, for the kerb and the wet road before it.
+        view.y += view.height * 0.04;
         modelCamera.copy(camera);
         modelCamera.aspect = referenceAspect;
         modelCamera.updateProjectionMatrix();
-        worldCamera.copy(camera);
-        worldCamera.setViewOffset(
-          view.width, view.height,
-          -view.x, -(viewportHeight - view.y - view.height),
-          viewportWidth, viewportHeight,
-        );
-        duskSky?.update(renderer, motionTime);
-        fuji?.setTime(motionTime);
-        street?.setTime(motionTime);
         const drawStreet = modelsReady && modelsAlpha > 0 && !auditOff('store');
+        // The store and rider, faded out while the kitsune shows. Clickable while mostly there.
+        modelsDrawn = modelsReady && modelsAlpha > 0.5 ? view : null;
+        const background = scene.background;
+        duskSky?.update(renderer, motionTime);
+        street?.setTime(motionTime);
         if (drawStreet) {
           profiler.begin('reflections');
-          worldCamera.near = 2;
-          worldCamera.far = 160;
-          worldCamera.updateProjectionMatrix();
-          const drawBackground = scene.background;
+          aimWorld(view, 2, 160);
           scene.background = null;
-          const ratio = renderer.getPixelRatio() * (lowPower ? 0.35 : 0.4);
-          street.drawReflection(scene, worldCamera, viewportWidth, viewportHeight, ratio);
-          scene.background = drawBackground;
+          street.drawReflection(scene, worldCamera, viewportWidth, viewportHeight, renderer.getPixelRatio() * (lowPower ? 0.35 : 0.4));
+          scene.background = background;
           profiler.end('reflections');
         }
-        worldCamera.near = 20;
-        worldCamera.far = 9000;
-        worldCamera.updateProjectionMatrix();
-        worldCamera.layers.set(0);
+        aimWorld(view, 20, 9000);
         profiler.begin('sky');
-        renderer.render(scene, worldCamera);
+        drawWorld(motionTime);
         profiler.end('sky');
-        const background = scene.background;
         scene.background = null;
         renderer.autoClear = false;
         renderer.clearDepth();
-        worldCamera.near = 2;
-        worldCamera.far = 400;
-        worldCamera.updateProjectionMatrix();
+        aimWorld(view, 2, 400);
         worldCamera.layers.set(1);
-        // The store and rider, faded out while the kitsune shows. Clickable while mostly there.
-        modelsDrawn = modelsReady && modelsAlpha > 0.5 ? view : null;
         profiler.begin('store & rider');
         fullView.width = viewportWidth;
         fullView.height = viewportHeight;
@@ -889,6 +882,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           modelFade.render(scene, worldCamera, fullView, modelsAlpha);
         }
         profiler.end('store & rider');
+        renderer.autoClear = false;
         if (kitsuneShown() && !auditOff('kitsune')) {
           if (!experienceStage.hover) kitsune.clearHover();
           // The role card's cycling tail lights up and fades out over its turn.

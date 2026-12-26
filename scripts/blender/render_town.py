@@ -159,6 +159,11 @@ if STAGE in ('houses', 'shop', 'forecourt'):
                 noise = new('ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = size; noise.inputs['Detail'].default_value = 5; join(place.outputs[0], noise.inputs['Vector'])
                 ramp = new('ShaderNodeMapRange'); ramp.inputs[1].default_value = 0.36; ramp.inputs[2].default_value = 0.6; ramp.inputs[3].default_value = low; join(noise.outputs[0], ramp.inputs[0])
                 out = times(out, ramp.outputs[0], worn)
+        if worn and scan and not uv:     # what makes a wall look old is less colour in it, unevenly dark: big ragged fields of it, and paint gone chalky
+            for size, low, high, soft in ((0.33, 0.74, 1.08, 0.09), (0.9, 0.84, 1.06, 0.05), (3.1, 0.88, 1.04, 0.07)):
+                noise = new('ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = size; noise.inputs['Detail'].default_value = 8; noise.inputs['Roughness'].default_value = 0.68; join(where, noise.inputs['Vector'])
+                ramp = new('ShaderNodeMapRange'); ramp.inputs[1].default_value = 0.5 - soft; ramp.inputs[2].default_value = 0.5 + soft; ramp.inputs[3].default_value = low; ramp.inputs[4].default_value = high; join(noise.outputs[0], ramp.inputs[0])
+                out = times(out, ramp.outputs[0], min(1, worn * 1.1))
         if worn:        # soot and damp: in every corner and under every eave, up from the ground, down in runs
             corner = new('ShaderNodeAmbientOcclusion'); corner.samples = 6; corner.inputs['Distance'].default_value = 0.9
             soot = new('ShaderNodeMapRange'); soot.inputs[1].default_value = 0.45; soot.inputs[2].default_value = 0.95; soot.inputs[3].default_value = 0.34; join(corner.outputs['AO'], soot.inputs[0])
@@ -185,12 +190,12 @@ if STAGE in ('houses', 'shop', 'forecourt'):
             b.inputs['Emission Color'].default_value = (*linear(color), 1); join(much.outputs[0], b.inputs['Emission Strength'])
         materials[name] = m
     for name, color, scan, metres, bump, worn in (
-            ('Wall cream', 'd0c2a6', 'worn_mossy_plasterwall', 6.4, 0.3, 0.55), ('Wall white', 'cbc9c2', 'worn_mossy_plasterwall', 7.0, 0.3, 0.6), ('Wall sand', 'b9a68a', 'worn_plaster_wall', 5.0, 0.3, 0.55),
+            ('Wall cream', 'ccc0a9', 'worn_mossy_plasterwall', 5.2, 0.5, 0.62), ('Wall white', 'c6c4bd', 'worn_mossy_plasterwall', 5.6, 0.5, 0.62), ('Wall sand', 'b3a58f', 'worn_plaster_wall', 4.4, 0.5, 0.62),
             ('Wall grey', '8c8d90', 'worn_corrugated_iron', 2.0, 1.0, 0.8), ('Wall brown', '74604e', 'weathered_planks', 1.9, 1.0, 0.7), ('Wall blue', '6f8492', 'corrugated_iron_02', 1.7, 1.0, 0.8),
             ('Boards', '5a4636', 'weathered_planks', 1.7, 1.0, 0.7), ('Boards grey', '6e6a64', 'wood_planks_grey', 1.8, 1.0, 0.7), ('Tin', '735443', 'rusty_corrugated_iron', 1.5, 1.0, 0.7), ('Tin grey', '87898a', 'worn_corrugated_iron', 1.6, 1.0, 0.8)):
-        material(name, color, scan=scan, metres=metres, bump=bump, worn=worn, much=0.42 if 'plaster' in scan else 0.75)
-    material('Metal roof', '4a5058', scan='rusty_metal_02', metres=5.5, worn=0.5, bump=0.2, punch=1.7, much=1.0); material('Metal roof red', '6b3a2e', scan='rusty_painted_metal', metres=2.6, uv=True, bump=0.8)
-    material('Tile roof', '4d5057', scan='roof_07', metres=2.5, uv=True, bump=1.0, worn=0.4); material('Tile roof brown', '5e4c3e', scan='roof_07', metres=2.7, uv=True, bump=1.0, worn=0.4)
+        material(name, color, scan=scan, metres=metres, bump=bump, worn=worn, much=0.55 if 'plaster' in scan else 0.75)
+    material('Metal roof', '4a5058', scan='rusty_metal_02', metres=5.5, worn=0.8, bump=0.2, punch=1.7, much=1.0); material('Metal roof red', '6b3a2e', scan='rusty_painted_metal', metres=2.6, uv=True, bump=0.8)
+    material('Tile roof', '4d5057', scan='roof_07', metres=2.5, uv=True, bump=1.0, worn=0.85); material('Tile roof brown', '5e4c3e', scan='roof_07', metres=2.7, uv=True, bump=1.0, worn=0.85)
     material('Tile rib', '4b4e55', scan='worn_mossy_plasterwall', metres=2.2, punch=1.6, much=0.9)
     material('Ridge', '33363c', 0.5, worn=0.5); material('Soffit', '9b958a', 0.8); material('Fascia', '3a3330', 0.6); material('Gutter', '4a4440', 0.4)
     material('Frame', '8d9096', 0.35, 0.7); material('Frame dark', '2b2725', 0.4, 0.5); material('Shutter', '85837d', scan='rusty_metal_shutter', metres=2.0, worn=0.5, much=0.5)
@@ -199,14 +204,21 @@ if STAGE in ('houses', 'shop', 'forecourt'):
     material('Lit warm', 'ffbd80', 0.9, glow=0.34); material('Lit amber', 'ff9a48', 0.9, glow=0.2); material('Lit pale', 'ffd09a', 0.9, glow=0.3); material('Lit cool', 'dcebff', 0.9, glow=0.32); material('Lamp', 'fff0d8', 0.9, glow=5.0)
 
     for name, color in (('Cloth white', 'd8d4cc'), ('Cloth navy', '27324c'), ('Cloth red', '94352f'), ('Cloth pink', 'c79a98'), ('Cloth grey', '77797c'), ('Cloth blue', '6f93b4'), ('Cloth mustard', 'b08a3e'), ('Tarp', '2f62a0'), ('Red plastic', 'a22a20'), ('Reed', '8d7647')): material(name, color, 0.95)
-    m = bpy.data.materials.new('Stain'); m.use_nodes = True; m.node_tree.nodes.clear(); t = m.node_tree      # a run of dirt, fading as it falls
-    mix, clear, dirt = t.nodes.new('ShaderNodeMixShader'), t.nodes.new('ShaderNodeBsdfTransparent'), t.nodes.new('ShaderNodeBsdfDiffuse'); dirt.inputs[0].default_value = (0.018, 0.014, 0.011, 1)
-    at = t.nodes.new('ShaderNodeTexCoord'); split = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(at.outputs['UV'], split.inputs[0])
-    streak = t.nodes.new('ShaderNodeTexNoise'); streak.inputs['Scale'].default_value = 9; streak.inputs['Detail'].default_value = 3; squash = t.nodes.new('ShaderNodeMapping'); squash.inputs['Scale'].default_value = (1, 1, 0.05)
-    t.links.new(t.nodes.new('ShaderNodeNewGeometry').outputs['Position'], squash.inputs['Vector']); t.links.new(squash.outputs[0], streak.inputs['Vector'])
-    sharp = t.nodes.new('ShaderNodeMapRange'); sharp.inputs[1].default_value = 0.42; sharp.inputs[2].default_value = 0.66; t.links.new(streak.outputs[0], sharp.inputs[0])
-    fade = t.nodes.new('ShaderNodeMath'); fade.operation = 'MULTIPLY'; t.links.new(sharp.outputs[0], fade.inputs[0]); t.links.new(split.outputs[1], fade.inputs[1])
-    t.links.new(fade.outputs[0], mix.inputs[0]); t.links.new(clear.outputs[0], mix.inputs[1]); t.links.new(dirt.outputs[0], mix.inputs[2]); t.links.new(mix.outputs[0], t.nodes.new('ShaderNodeOutputMaterial').inputs[0]); materials['Stain'] = m
+    def run_of(name, color, low=0.42, high=0.66):       # a run of dirt, fading as it falls
+        m = bpy.data.materials.new(name); m.use_nodes = True; m.node_tree.nodes.clear(); t = m.node_tree      # a run of dirt, fading as it falls
+        mix, clear, dirt = t.nodes.new('ShaderNodeMixShader'), t.nodes.new('ShaderNodeBsdfTransparent'), t.nodes.new('ShaderNodeBsdfDiffuse'); dirt.inputs[0].default_value = (*color, 1)
+        at = t.nodes.new('ShaderNodeTexCoord'); split = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(at.outputs['UV'], split.inputs[0])
+        streak = t.nodes.new('ShaderNodeTexNoise'); streak.inputs['Scale'].default_value = 9; streak.inputs['Detail'].default_value = 3; squash = t.nodes.new('ShaderNodeMapping'); squash.inputs['Scale'].default_value = (1, 1, 0.05)
+        t.links.new(t.nodes.new('ShaderNodeNewGeometry').outputs['Position'], squash.inputs['Vector']); t.links.new(squash.outputs[0], streak.inputs['Vector'])
+        sharp = t.nodes.new('ShaderNodeMapRange'); sharp.inputs[1].default_value = low; sharp.inputs[2].default_value = high; t.links.new(streak.outputs[0], sharp.inputs[0])
+        fade = t.nodes.new('ShaderNodeMath'); fade.operation = 'MULTIPLY'; t.links.new(sharp.outputs[0], fade.inputs[0]); t.links.new(split.outputs[1], fade.inputs[1])
+        t.links.new(fade.outputs[0], mix.inputs[0]); t.links.new(clear.outputs[0], mix.inputs[1]); t.links.new(dirt.outputs[0], mix.inputs[2]); t.links.new(mix.outputs[0], t.nodes.new('ShaderNodeOutputMaterial').inputs[0]); materials[name] = m
+    run_of('Stain', (0.018, 0.014, 0.011)); run_of('Rust run', (0.13, 0.042, 0.014), 0.38, 0.6); run_of('Moss run', (0.020, 0.030, 0.012), 0.30, 0.6); run_of('Pale run', (0.42, 0.40, 0.36), 0.45, 0.7)
+
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import house_clutter
+    house_clutter.materials(globals())
 
     # --- Shapes, a mesh to each material in each layer.
     layer, parts = None, {}             # (layer, material) -> corners, faces, and a UV for each face corner
@@ -284,10 +296,20 @@ if STAGE in ('houses', 'shop', 'forecourt'):
             o = bpy.data.objects.new(f'{layer} {name}', data); scene.collection.objects.link(o); placed.append((layer, o))
             o.matrix_world = turned @ Matrix.Translation(at) @ Matrix.Rotation(math.radians(face), 4, 'Z') @ Matrix.Rotation(math.radians(tip), 4, 'X') @ Matrix.Scale(size, 4) @ home
 
+    flying = {}                # (layer, material) -> garments: corners with how far each hangs below its line, columns, rows, its own time
+    flues = []
     CLOTHS = ['Cloth white', 'Cloth white', 'Cloth navy', 'Cloth red', 'Cloth pink', 'Cloth grey', 'Cloth blue', 'Cloth mustard']
     def cloth(name, x, y, z, w, h, sleeves=False):
         """Something hung from a line at z, in folds."""
         a, b, lean = dice(0, 6), dice(5, 9), dice(-0.08, 0.08); C, R = 9, 5
+        if STAGE == 'houses' and layer in ('near', 'mid'):
+            if unseen(): return
+            wide, C, R = w * (1.25 if sleeves else 1), 6, 5; grid = []
+            for k in range(R + 1):
+                for i in range(C + 1):
+                    u = i / C - 0.5; reach = w if not sleeves else w * (1.0 if k > 2 else 1.75 if k == 1 else 1.55 if k == 2 else 0.8); fall = h * k / R - (0.05 if sleeves and k == 0 and i == C // 2 else 0) + (0.10 * abs(u) * 2 if sleeves and k in (1, 2) else 0)
+                    grid.append((turned @ Vector((x + u * reach + lean * k / R, y + 0.05 * (0.3 + k / R) * math.sin(a + (u + .5) * b * w * 1.4), z - fall)), min(1, h * k / R / 1.4)))
+            flying.setdefault((layer, name), []).append((grid, C, R, random.Random(a).random())); return
         point = lambda i, k: (x + (i / C - 0.5) * w * (1 - 0.05 * math.sin(k)) + lean * k / R, y + 0.05 * (0.3 + k / R) * math.sin(a + i / C * b * w * 1.4), z - h * k / R - 0.03 * math.sin(a + i))
         for i in range(C):
             for k in range(R): sheet(name, [point(i, k + 1), point(i + 1, k + 1), point(i + 1, k), point(i, k)])
@@ -304,8 +326,10 @@ if STAGE in ('houses', 'shop', 'forecourt'):
         name = random.choice(('Cloth white', 'Cloth pink', 'Cloth blue', 'Cloth mustard')); drop = dice(0.65, 0.8)
         box(name, (x, y - 0.07, z - drop / 2), (w, 0.07, drop)); box(name, (x, y, z + 0.03), (w, 0.2, 0.09)); box(name, (x, y + 0.08, z - 0.2), (w, 0.07, 0.4))
 
+    panes = []                         # each window made for the house in hand (house_clutter.py)
     def window(x, y, z, w, h, state, dark=False):
         """A sliding pair on the wall facing -y, middle at x, z."""
+        panes.append((turned.copy(), x, y, z, w, h, state))
         f = 'Frame dark' if dark else 'Frame'; t = 0.05
         for a, s in (((x, y - 0.05, z + h / 2), (w + 0.1, 0.13, t)), ((x, y - 0.07, z - h / 2), (w + 0.16, 0.18, t)), ((x - w / 2, y - 0.05, z), (t, 0.13, h)), ((x + w / 2, y - 0.05, z), (t, 0.13, h))): box(f, a, s)
         if state == 'shut':
@@ -346,7 +370,7 @@ if STAGE in ('houses', 'shop', 'forecourt'):
     def house(x, y, w, d, turn, wall, cover, floors=2, lit=0.16, gable=False, wing=0, balcony=False, skirt=False):
         global turned
         turned = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(turn), 4, 'Z')
-        front, high = -d / 2, 2.8 * floors + 0.35; dark = random.random() < 0.4
+        front, high = -d / 2, 2.8 * floors + 0.35; dark = random.random() < 0.4; taken = []; panes.clear()
         box(wall, (0, 0, high / 2 + 0.2), (w, d, high - 0.4)); box('Coping', (0, 0, 0.2), (w + 0.06, d + 0.06, 0.42))
         # The ground floor often in boards or tin, and somewhere a sheet or two of tin over old damage.
         if random.random() < 0.55: box(random.choice(('Boards', 'Boards grey', 'Tin', 'Tin grey')), (0, 0, 1.5), (w + 0.05, d + 0.05, 2.5))
@@ -367,7 +391,7 @@ if STAGE in ('houses', 'shop', 'forecourt'):
             for i in range(cells):
                 at = -w / 2 + (i + 0.5) * w / cells + dice(-0.2, 0.2)
                 if level == 0 and i == 0 and wing <= 0:      # the front door, under its little roof
-                    box('Door', (at, front - 0.03, 1.25), (0.95, 0.08, 2.1)); box('Frame dark', (at, front - 0.02, 1.3), (1.15, 0.05, 2.3)); box(cover, (at, front - 0.6, 2.62), (2.0, 1.2, 0.1))
+                    box('Door', (at, front - 0.03, 1.25), (0.95, 0.08, 2.1)); box('Frame dark', (at, front - 0.02, 1.3), (1.15, 0.05, 2.3)); taken.append((0, at - 1.05, at + 1.05, 0, 2.8)); box(cover, (at, front - 0.6, 2.62), (2.0, 1.2, 0.1))
                     box('Lamp', (at + 0.75, front - 0.08, 2.0), (0.12, 0.1, 0.2)) if random.random() < 0.5 else None
                     continue
                 tall = random.random() < (0.6 if level == 0 or balcony else 0.15); small = not tall and random.random() < 0.3
@@ -382,11 +406,13 @@ if STAGE in ('houses', 'shop', 'forecourt'):
         if balcony and floors > 1:
             bw = w * dice(0.45, 0.7); bx = (w - bw) / 2 * random.choice((-1, 1))
             box(wall, (bx, front - 0.65, 2.98), (bw, 1.3, 0.16)); box(random.choice((wall, 'Plastic')), (bx, front - 1.27, 3.5), (bw, 0.06, 0.9)); rod('Frame', (bx - bw / 2, front - 1.27, 4.05), (bx + bw / 2, front - 1.27, 4.05), 0.03, 6)
+            taken.append((0, bx - bw / 2 - 0.1, bx + bw / 2 + 0.1, 2.8, high))
             for s in (-1, 1): box('Frame', (bx + s * bw / 2, front - 0.65, 3.5), (0.05, 1.3, 0.95)); rod('Frame', (bx + s * (bw / 2 - .1), front - 1.2, 0.2), (bx + s * (bw / 2 - .1), front - 1.2, 2.9), 0.045, 6)
             cooler(bx + dice(-1, 1), front, 3.06); laundry(bx - bw / 2 + 0.3, bx + bw / 2 - 0.3, front - 1.0, 4.95); bedding(bx + dice(-0.25, 0.25) * bw, front - 1.27, 4.05, dice(0.9, 1.4))
         for _ in range(random.randint(1, 2)): cooler(dice(-w / 2 + 1, w / 2 - 1), front, 0.42)
         if where_near():                # the yard's own mess, against the wall and beside it
-            for i in range(2): prop('propane_tank', (w / 2 - 0.8 - i * 0.42, front - 0.28, 0), dice(0, 360), 1.05)
+            for i in range(2): dice(0, 360)
+            house_clutter.cylinders(globals(), w / 2 - 1.0, front)
             box('Plastic', (w / 2 - 1.9, front - 0.14, 1.75), (0.48, 0.24, 0.72)); prop(random.choice(('power_box_01', 'utility_box_01')), (-w / 2 + 0.55, front - 0.05, 1.9), 0)
             rod('Plastic', (-w / 2 + 0.55, front - 0.05, 2.3), (-w / 2 + 0.55, front - 0.05, high - 0.4), 0.03, 6); rod('Plastic', (w / 2 - 1.9, front - 0.05, 2.1), (w / 2 - 1.9, front - 0.05, high - 0.5), 0.045, 6)
             hung = random.random() < 0.85
@@ -402,17 +428,37 @@ if STAGE in ('houses', 'shop', 'forecourt'):
             keep = turned; side = 1 if wing > 0 else -1; ww = abs(wing); wd = d * 0.75
             turned = turned @ Matrix.Translation((side * (w / 2 + ww / 2 - 0.05), -d * 0.06, 0))
             box(wall, (0, 0, 1.6), (ww, wd, 2.9)); roof(cover, ww, wd, 3.05, 0.6, 0.3, False)
-            window(0, -wd / 2, 1.45, min(2.4, ww * 0.6), 1.95, state(max(lit, 0.4)), dark); turned = keep
+            window(0, -wd / 2, 1.45, min(2.4, ww * 0.6), 1.95, state(max(lit, 0.4)), dark); seen = panes[-1:]
+            if layer != 'far': house_clutter.dress(globals(), ww, wd, 3.05, 0, 0.6, 0.3, 1, 0, False, False, False, seen, [(3 if side > 0 else 1, -d, d, 0, 4)], False)
+            turned = keep; taken.append((1 if side > 0 else 3, -d, d, 0, 4.4))
+        if skirt: taken.extend((a, -20, 20, 2.55, 3.35) for a in range(4))
+        if layer != 'far' or random.Random(x).random() < 0.45: house_clutter.dress(globals(), w, d, high, rise, eave, pitch, floors, wing, balcony, skirt, gable, panes, taken)
         turned = Matrix()
 
     covers = ['Metal roof', 'Metal roof', 'Tile roof', 'Tile roof', 'Tile roof brown', 'Metal roof red']
     walls = ['Wall cream', 'Wall white', 'Wall sand', 'Wall grey', 'Wall brown', 'Wall blue']
+
+    CLOSE_OFF = STAGE != 'houses'
+    def slump(p):
+        """How far a house has moved here since it was built: walls out of true, eaves and ridges sagging between what holds them."""
+        s = math.sin; x, y, z = p; up = min(1, z / 5)
+        return Vector((0.07 * up * s(x * 0.31 + y * 0.23 + 1) + 0.022 * s(z * 1.9 + x * 0.7), 0.07 * up * s(x * 0.43 - y * 0.2), 0.075 * up * s(x * 0.55 + y * 0.37) + 0.040 * up * s(x * 1.7 + y * 1.3 + 2) + 0.016 * up * s(x * 4.1 - y * 3.1)))
+    def settle(me):
+        import bmesh
+        bm = bmesh.new(); bm.from_mesh(me)
+        for _ in range(4):
+            long = [e for e in bm.edges if e.calc_length() > 1.1]
+            if not long: break
+            bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
+        for v in bm.verts: v.co += slump(v.co)
+        bm.to_mesh(me); bm.free()
 
     def assemble():
         layers = {}
         for (where, name), (at, sides, flat) in parts.items():
             me = bpy.data.meshes.new(name); me.from_pydata(at, [], sides); me.materials.append(materials[name])
             me.uv_layers.new().data.foreach_set('uv', np.array(flat, np.float32).ravel())
+            if where in ('near', 'mid', 'wall') and not CLOSE_OFF and name != 'Line': settle(me)
             o = bpy.data.objects.new(f'{where} {name}', me); scene.collection.objects.link(o); layers.setdefault(where, []).append(o)
         for where, o in placed: layers.setdefault(where, []).append(o)
         return layers
@@ -455,7 +501,8 @@ if STAGE in ('houses', 'shop', 'forecourt'):
         import os
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import render_forecourt
-        render_forecourt.furnish(globals(), *args[6:9], args[9:]); render_forecourt.shoot(globals(), args[9:])
+        wanted = [a.split(':')[-1] for a in args[9:]]; render_forecourt.furnish(globals(), *args[6:9], wanted)
+        how = render_forecourt.model if any(a.startswith('solid:') for a in args[9:]) else render_forecourt.modelled if any(a.startswith('model:') for a in args[9:]) else render_forecourt.shoot; how(globals(), wanted)
         raise SystemExit
 
     def garage(x, y, turn, w=6.2, d=5.4):
@@ -465,7 +512,7 @@ if STAGE in ('houses', 'shop', 'forecourt'):
         for k in (-1, 1):
             for i in range(26): rod('Shutter', (k * w / 4 - w / 4 + 0.15, -d / 2 - 0.02, 0.1 + i * 0.09), (k * w / 4 + w / 4 - 0.15, -d / 2 - 0.02, 0.1 + i * 0.09), 0.02, 4)
             box('Frame dark', (k * w / 2, -d / 2 - 0.02, 1.3), (0.14, 0.1, 2.6))
-        box('Frame dark', (0, -d / 2 - 0.02, 1.3), (0.16, 0.1, 2.6)); turned = Matrix()
+        box('Frame dark', (0, -d / 2 - 0.02, 1.3), (0.16, 0.1, 2.6)); house_clutter.dress(globals(), w, d, 2.7, 0, 0.1, 0, 1, 0, False, False, False, [], [(0, -w, w, 0, 4)], False, True); turned = Matrix()
 
     def flats(x, y, turn, bays, floors):
         """A small block of flats from its landing side: doors, a lamp by some, railings."""
@@ -490,7 +537,7 @@ if STAGE in ('houses', 'shop', 'forecourt'):
     house(-106, 46, 9.5, 8, 28, 'Wall sand', 'Tile roof', skirt=True); garage(-91, 38, 6, 3.4, 5); house(-126, 42, 11, 8, -24, 'Wall grey', 'Metal roof', floors=1, wing=4)
     for a, b, sag in (((-60, 30.2, 6.9), (-68, 40, 5.3), 0.5), ((-60, 30.2, 6.7), (-44, 41.5, 3.9), 0.7), ((-25, 22.2, 6.9), (-41, 42, 4.0), 0.9), ((-60, 30.2, 7.0), (-103, 42, 5.4), 1.2)):
         a, b = Vector(a), Vector(b); last = a        # the houses' own wires, off the poles
-        for i in range(1, 21): q = a.lerp(b, i / 20) - Vector((0, 0, sag * 4 * i / 20 * (1 - i / 20))); rod('Dark', last, q, 0.016, 4); last = q
+        for i in range(1, 21): q = a.lerp(b, i / 20) - Vector((0, 0, sag * 4 * i / 20 * (1 - i / 20))); rod('Line', last, q, 0.016, 4); last = q
     box('Tarp', (-54, 34.6, 2.79), (2.6, 2.4, 0.05), 0.2); box('Tarp', (-54.1, 33.3, 2.55), (2.6, 0.04, 0.5), 0.2)
     layer = 'mid'
     house(-59, 69, 8.5, 7.6, 38, 'Wall grey', 'Tile roof', gable=True)
@@ -518,6 +565,15 @@ if STAGE in ('houses', 'shop', 'forecourt'):
         o = bpy.data.objects.new('Street', lamp); o.location = at; o.visible_camera = False; scene.collection.objects.link(o)
 
     print('BUILT', len(bpy.data.objects), time.time() - START, flush=True)
+    # The washing: out of the pictures but for its shade; its light baked, a colour a corner.
+    hung = []
+    for (where, name), garments in flying.items():
+        at, sides, drop, when = [], [], [], []
+        for grid, C, R, own in garments:
+            first = len(at); at.extend(p + slump(p) for p, _ in grid); drop.extend(q for _, q in grid); when.extend([own] * len(grid))
+            sides.extend((first + k * (C + 1) + i, first + k * (C + 1) + i + 1, first + (k + 1) * (C + 1) + i + 1, first + (k + 1) * (C + 1) + i) for k in range(R) for i in range(C))
+        me = bpy.data.meshes.new(f'Washing {where} {name}'); me.from_pydata(at, [], [f if (at[f[1]] - at[f[0]]).cross(at[f[3]] - at[f[0]]).dot(EYE - at[f[0]]) > 0 else f[::-1] for f in sides]); me.materials.append(materials[name]); me.shade_smooth()
+        o = bpy.data.objects.new(me.name, me); scene.collection.objects.link(o); o.visible_camera = False; hung.append((o, where, name, drop, when))
     camera.location = EYE; left, right = -1.40, 0.02
     for name, y, low, high in (('lot', 9.6, -0.35, 2.7), ('wall', 15, -0.4, 2.6), ('near', 40, -0.4, 10.8), ('mid', 70, -0.6, 13.0), ('far', 130, -1.2, 14.0)):
         off = y - EYE.y; y0, y1 = (low - EYE.z) / off, (high - EYE.z) / off
@@ -530,3 +586,19 @@ if STAGE in ('houses', 'shop', 'forecourt'):
         height = round((y1 - y0) / (right - left) * WIDTH / 4) * 4; y1 = y0 + height * (right - left) / WIDTH
         look(left, right, y0, y1)
         draw(name, WIDTH, height, y=y, window=[left, right, y0, y1])
+    if hung:
+        thin = [o for o in scene.objects if o.name.split(' ', 1)[-1] in ('Rail', 'Steel', 'Frame', 'Frame dark', 'Clear sheet', 'Dark') or o.name.startswith('Washing')]
+        for o in thin: o.hide_set(True)
+        bpy.context.view_layer.update(); graph = bpy.context.evaluated_depsgraph_get(); out = []
+        for o, *_ in hung:
+            o['seen'] = [0 if scene.ray_cast(graph, v.co + (EYE - v.co).normalized() * 0.12, (EYE - v.co).normalized(), distance=(EYE - v.co).length * 0.5)[0] else 1 for v in o.data.vertices]
+        for o in thin: o.hide_set(False)
+        bpy.ops.object.select_all(action='DESELECT')
+        for o, *_ in hung: o.select_set(True); o.data.color_attributes.active_color = o.data.color_attributes.new('Light', 'FLOAT_COLOR', 'POINT')
+        bpy.context.view_layer.objects.active = hung[0][0]; scene.cycles.use_denoising = False; scene.cycles.samples = 48
+        scene.render.bake.use_pass_direct = scene.render.bake.use_pass_indirect = True; scene.render.bake.use_pass_color = False; bpy.ops.object.bake(type='DIFFUSE', target='VERTEX_COLORS')
+        for o, where, name, drop, when in hung:
+            own = next(n for n in materials[name].node_tree.nodes if n.type == 'RGB').outputs[0].default_value[:3]
+            out.append({'layer': where, 'faces': [list(p.vertices) for p in o.data.polygons], 'at': [[round(c, 3) for c in v.co] for v in o.data.vertices], 'drop': [round(v, 3) for v in drop], 'when': [round(v, 3) for v in when], 'seen': list(o['seen']),
+                        'color': [[round(c * l, 4) for c, l in zip(own, q.color[:3])] for q in o.data.color_attributes['Light'].data]})
+        json.dump({'cloth': out, 'flues': [[where, *p] for where, p in flues]}, open(f'{OUT}/washing.json', 'w')); print('HUNG', sum(len(o['at']) for o in out), 'flues', len(flues), flush=True)

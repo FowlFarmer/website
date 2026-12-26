@@ -6,21 +6,24 @@ and mountain, then the store's street, then the falling petals.
 | Files | What | Made by | Drawn by (`src/components/scene/`) |
 |---|---|---|---|
 | `../fuji/terrain.bin`, `relief*.webp` | Mount Fuji from real elevation data, with its low sun, shadows, open sky, and its snow and rock from a satellite | `scripts/assets/fetch-fuji-snow.py`, `bake-fuji-terrain.py` | `fujiTerrain.js` |
-| `../fuji/sky*.webp`, `dusk-environment.hdr` | Where a real dusk sky's clouds lay, which the 3D ones follow, and that sky for reflections | `scripts/assets/bake-dusk-sky.mjs` | `duskSky.js`, `duskClouds.js` |
+| `../fuji/sky*.webp`, `dusk-environment.hdr` | A real evening's clouds, photographed and graded, which drift; and that sky, small, for light and reflections | `scripts/assets/bake-dusk-sky.mjs` | `duskSky.js`, `duskPhoto.js` |
 | `lawson-dusk.glb`, `rider-light.bin` | The store and its street, and the light on them and the rider | `scripts/blender/bake_lawson_dusk.py`, `scripts/assets/pack-lawson-dusk.mjs` | `lawsonStreet.js`, `bakedLight.js` |
 | `town*.webp` | The houses and trees behind and the inside of the shop, path-traced once from where the camera stands and stood up at their real distances | `scripts/blender/render_town.py`, `render_shop.py`, `scripts/assets/pack-lawson-town.mjs` | `lawsonTown.js` |
 | the same files | The cars, bicycles, poles, guards and notices on the tarmac, done the same way, and their shadows on it (in `lot.webp`) | `scripts/blender/render_forecourt.py`, `scripts/assets/draw-street-signs.py` | `lawsonTown.js` |
+| `solid.glb` | What stands near and has depth, as real shapes: only what the view can show of each, its colour and soft light in its corners. So far the Swift | `scripts/blender/render_forecourt.py` (`solid:`), `scripts/assets/pack-solid.mjs` | `solidThings.js` |
+| in `lawsonTown.json` | The washing on the houses, as cloth, and where their stoves smoke | `scripts/blender/house_clutter.py`, `scripts/assets/pack-lawson-town.mjs` | `lawsonTown.js`, `wind.js` |
 | `edge.webp` | The road's edge, level as the real one's is: slotted drain, footway, old blocks, gratings, worn line; drawn into the ground | `scripts/assets/draw-road-edge.py` | `lotSurface.js` |
 | `lot.webp`, `shade.webp`, `asphalt-*.webp` | The car park's light and paint, the shadows everything casts on it, and its surface | the same two | `lotSurface.js` |
 
 ## The sky
 
-Three layers of cloud, each at its own height and in its own wind: a broken low sheet from 1,700 to
-2,500 m (`lowCloud.js`), the height of Fuji's fifth station, which the mountain stands up through and
-which runs on over the viewer's head; banks at about 6 km (`duskClouds.js`); and ice at about 10 km,
-in the same file. The lower two are marched in three dimensions into panoramas, a few rows a frame
-(`skyPanorama.js`). The haze between the viewer and the mountain is the sky's own (`airLeft` and
-`airGlow` in `duskSky.js`), so its foot fades toward what's behind it.
+The clouds are a real evening's: a photographed panorama, graded to the scene's violet and peach
+(`bake-dusk-sky.mjs`), laid on a sheet a few kilometres up and slid along it by the wind (`duskPhoto.js`).
+Slid far it would stretch, so every minute and a half it fades into itself further back. The cloud about
+Fuji, from 1,700 to 2,500 m, is worked out in three dimensions, since the mountain stands up through it
+(`lowCloud.js`): marched into a panorama, a few rows a frame (`skyPanorama.js`). The haze between the viewer
+and the mountain is the sky's own (`airLeft` and `airGlow` in `duskSky.js`), so its foot fades toward
+what's behind it.
 
 ## The light
 
@@ -58,6 +61,8 @@ $TOWN shop $SKY $WORK 24 $TEXTURES 2048 $WORK
 mkdir -p $WORK/forecourt && python3 scripts/assets/draw-street-signs.py NotoSansJP.ttf $WORK
 python3 scripts/assets/draw-road-edge.py $TEXTURES NotoSansJP.ttf public/models/lawson/edge.webp      # needs numpy
 $TOWN forecourt $SKY $WORK/forecourt 40 $TEXTURES 4200 $WORK $CARS $WORK/bake
+mkdir -p $WORK/solid && $TOWN forecourt $SKY $WORK/solid 80 $TEXTURES 4200 $WORK $CARS $WORK/bake solid:swift
+node scripts/assets/pack-solid.mjs $WORK/solid/solid.glb
 node scripts/assets/pack-lawson-town.mjs $WORK $WORK $WORK/forecourt
 node scripts/assets/pack-lawson-dusk.mjs $WORK/bake <asphalt folder> $WORK $WORK/forecourt
 ```

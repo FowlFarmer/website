@@ -1,7 +1,7 @@
-"""The edge of the road before the Lawson, seen from straight above, after photographs of the real one
-(Wikimedia Commons, "河口湖駅前店"): all of it level. From the lot to the road: a sticker asking people not to run
-out; a slotted concrete drain, a thin pale strip; a footway of older asphalt with a seam along it; old
-concrete blocks, no two in line, some cracked, some patched over, and a grating; a worn white line.
+"""The edge of the road before the Lawson, seen from straight above: what lies flat of it. From the lot to the
+road: a sticker asking people not to run out; a slotted concrete drain; a footway of older asphalt with a seam
+along it; where the kerb stands (render_forecourt.py's, a real shape); at its foot a precast gutter, half a metre
+wide, in 60 cm lengths, silted and mossed, with a grating here and there; a worn white line.
 
     python3 scripts/assets/draw-road-edge.py <textures dir> <NotoSansJP.ttf> <out.webp>     # needs Pillow, numpy
 
@@ -44,8 +44,8 @@ concrete, rough, tar = scan('concrete_layers', 1.7), scan('brushed_concrete', 1.
 fine = even(rough); grit = even(tar)
 # The road: its own, harder-worn asphalt, paler; the footway, an older darker one, resurfaced in two goes.
 speck = rng.random((H, W)).astype(np.float32); speck = np.where(speck > .985, 1.5, 1) * (.93 + .14 * rng.random((H, W)).astype(np.float32))
-road = smooth(-24.33, -24.36, Y + wander(.6, .02, 1)); lay(np.array((.064, .066, .071), np.float32) * (speck * (.75 + .5 * noise(1.9, 2)) * grit ** .4)[..., None], road * .85)
-seam = Y - (-23.42 + wander(2.6, .10, 3) + wander(.35, .02, 4)); walk = smooth(-24.36, -24.33, Y) * smooth(-22.60, -22.62, Y)
+road = smooth(-24.10, -24.13, Y + wander(.6, .008, 1)); lay(np.array((.064, .066, .071), np.float32) * (speck * (.75 + .5 * noise(1.9, 2)) * grit ** .4)[..., None], road * .85)
+seam = Y - (-23.02 + wander(2.6, .07, 3) + wander(.35, .02, 4)); walk = smooth(-24.13, -24.10, Y) * smooth(-22.60, -22.62, Y)
 lay(np.array((.060, .057, .056), np.float32) * (speck * (.8 + .4 * noise(1.2, 5)) * np.where(seam < 0, .80, 1.02))[..., None], walk * .80)
 crack = lambda d, wide: np.exp(-(d / wide) ** 2)
 lay(np.full((H, W, 3), .008, np.float32), crack(seam, .010) * smooth(.30, .55, noise(.9, 6)) * walk * .9)
@@ -57,27 +57,33 @@ y = Y + 22.47 + wander(3.2, .006, 7); body = smooth(.128, .120, np.abs(y)); lay(
 lay(np.full((H, W, 3), .006, np.float32), smooth(.013, .008, np.abs(y - .036))); lay(np.full((H, W, 3), .012, np.float32), smooth(.012, .004, np.abs((X + 40.3) % 2.0 - 1.0)) * body * .9)
 lay(np.full((H, W, 3), .012, np.float32), (smooth(.014, .004, np.abs(np.abs(y) - .128))) * .8)
 
-# The blocks: each its own length, a little out of line and off square, its corners gone.
-x = -40.0; GRATES = (-17.9, -4.6)
-while x < 10:
-    long = rng.choice((.46, .60, .92, 1.0, .75)) + rng.uniform(-.04, .04); gap = rng.choice((.015, .02, .035, .07, .16), p=(.35, .3, .2, .1, .05)); mid = x + long / 2
-    if rng.random() > .05:
-        turn, off = rng.uniform(-.025, .025), rng.uniform(-.014, .014); u, v = X - mid, Y + 24.19 - off - turn * (X - mid); near = np.abs(u) < long
-        worn = wander(.10, .016, 100 + int(mid * 7) % 90) + wander(.035, .007, 300 + int(mid * 7) % 90); r = .035
-        d = np.hypot(np.maximum(np.abs(u) - long / 2 + r, 0), np.maximum(np.abs(v) - .118 + r, 0)) - r + worn; inside = smooth(.006, -.004, d) * near
-        tone = rng.uniform(.80, 1.16) * np.array((.176, .186, .176), np.float32) * (fine ** .9 * (.72 + .5 * noise(.35, 9)) * (1 - .50 * smooth(-.030, 0, d)) * (1 + .10 * np.sign(v) * smooth(-.06, -.02, d)))[..., None]
-        lay(np.full((H, W, 3), .010, np.float32), smooth(.030, .004, d) * near * .95); lay(tone, inside)
-        if rng.random() < .22: lay(np.full((H, W, 3), .010, np.float32), crack(u - rng.uniform(-.2, .2) - wander(.12, .05, 500 + int(mid * 5) % 90) - v * rng.uniform(-.8, .8), .009) * inside)
-    x += long + gap
-for gx in GRATES:           # a gully's grating, let into the footway against the blocks
-    u, v = X - gx, Y + 23.79; frame = (np.abs(u) < .50) & (np.abs(v) < .26); lay(np.full((H, W, 3), .012, np.float32), smooth(.56, .50, np.abs(u)) * smooth(.31, .26, np.abs(v)))
-    lay(np.array((.155, .160, .158), np.float32) * fine[..., None], frame * 1.0); hole = (np.abs(u) < .46) & (np.abs(v) < .22); lay(np.full((H, W, 3), .010, np.float32), hole * 1.0)
-    bars = smooth(.0085, .0045, np.abs((u + .5 + v * .0) % .032 - .016)); lay(np.array((.135, .140, .138), np.float32) * (.7 + .5 * noise(.2, 11))[..., None], hole * bars); lay(np.array((.230, .235, .232), np.float32) * np.ones((H, W, 1), np.float32), hole * smooth(.010, .004, np.abs((v + .22) % .11 - .055)))
+# The gutter: lengths of it end to end, each a little its own colour; silt where the water stands, moss up its
+# inner side and in every joint, tyre marks along its lip.
+GRATES = (-18.6, -5.2, 7.9); FOOT, LIP = -23.62, -24.115
+pan = smooth(LIP - .006, LIP + .006, Y + wander(.09, .006, 21) + wander(2.2, .008, 22)) * smooth(FOOT + .19, FOOT + .17, Y); u = (X + 40) / .605; piece = np.floor(u).astype(int); along = (u - piece - .5) * .605
+tones = rng.uniform(.80, 1.15, 120); lean = rng.uniform(-.010, .010, 120); joint = np.abs(np.abs(along + lean[piece % 120] * (Y - FOOT) * 4) - .3025) + wander(.05, .003, 23)
+face = np.array((.205, .203, .190), np.float32) * (fine ** 1.1 * even(concrete) ** .7 * tones[piece % 120] * (.74 + .5 * noise(.45, 24)))[..., None]; lay(face, pan)
+silt = smooth(.30, .75, noise(.30, 25) * .5 + noise(1.3, 26) * .6) * np.exp(-((Y - FOOT + .13) / .11) ** 2); lay(np.array((.052, .046, .036), np.float32) * (.6 + .8 * grit ** .5)[..., None], pan * silt * .85)
+moss = np.clip(np.exp(-((Y - FOOT + .015) / .045) ** 2) * smooth(.35, .70, noise(.16, 27) * .6 + noise(.9, 28) * .5) + np.exp(-(joint / .016) ** 2) * smooth(.45, .75, noise(.35, 29)), 0, 1); lay(np.array((.050, .066, .026), np.float32) * (.6 + .9 * noise(.03, 30))[..., None], pan * moss * .9)
+lay(np.full((H, W, 3), .009, np.float32), pan * smooth(.0075, .0025, joint) * .92); lay(np.full((H, W, 3), .010, np.float32), np.exp(-((Y - LIP) / .011) ** 2) * (.5 + .5 * noise(.4, 31)))
+lay(np.full((H, W, 3), .020, np.float32), pan * np.exp(-((Y - LIP - .07) / .035) ** 2) * smooth(.50, .85, noise(1.7, 32) * .6 + noise(.12, 33) * .5) * .6)
+for k in range(26):         # lengths of it cracked through
+    x = rng.uniform(-39, 9); lay(np.full((H, W, 3), .009, np.float32), pan * crack(X - x - wander(.12, .05, 400 + k) - (Y + 23.85) * rng.uniform(-.7, .7), .007) * .9)
+for gx in GRATES:           # a grating of steel bars in its frame, over the drop
+    u, v = X - gx, Y + 23.865; frame = smooth(.355, .345, np.abs(u)) * smooth(.215, .205, np.abs(v)); lay(np.array((.130, .135, .133), np.float32) * (fine * (.7 + .6 * noise(.1, 34)))[..., None], frame)
+    hole = smooth(.318, .312, np.abs(u)) * smooth(.180, .174, np.abs(v)); lay(np.full((H, W, 3), .003, np.float32), hole)
+    bars = np.maximum(smooth(.0105, .0065, np.abs((u + 5) % .034 - .017)), smooth(.007, .003, np.abs((v + 5) % .115 - .0575))); lay(np.array((.165, .168, .165), np.float32) * (.6 + .7 * noise(.05, 35))[..., None], hole * bars); lay(np.array((.110, .052, .024), np.float32) * np.ones((H, W, 1), np.float32), frame * smooth(.60, .85, noise(.07, 36) * .6 + noise(.3, 37) * .5) * .7)
+# Petals, blown along and caught against the kerb, and about the gratings.
+for k in range(5200):
+    x = rng.uniform(-39, 9.5) if k > 1500 else GRATES[k % 3] + rng.normal(0, .55); y = FOOT - abs(rng.normal(0, .085 if k % 4 else .30)) - .006
+    if rng.random() < .35 + .65 * np.sin(x * 1.3) ** 2:
+        i, j = int((Y0 + DEEP - y) / DEEP * H), int((x - X0) / WIDE * W)
+        if 0 <= i < H - 4 and 0 <= j < W - 2: c = np.array((.70, .47, .53), np.float32) * rng.uniform(.55, 1.1); h_ = rng.integers(3, 6); color[i:i + h_, j:j + rng.integers(1, 3)] = c; alpha[i:i + h_, j:j + 1] = 1
 
 # The road's edge line, thick paint mostly gone.
 paint = smooth(.066, .058, np.abs(Y + 24.56 + wander(1.5, .008, 12))); left = smooth(.42, .62, noise(.055, 13) * .45 + noise(.5, 14) * .35 + rng.random((H, W)) * .30); lay(np.array((.29, .29, .28), np.float32) * (.8 + .3 * fine)[..., None], paint * left * .92)
-# Mortar and dirt where posts are let in: the pole, the guards' feet, the sign's, the mirror's.
-for px, py, r in ((-9.35, -23.1, .30), *((gx + s * .475, -23.2, .13) for gx in (-10.42, -8.28) for s in (-1, 1)), (-12.5, -23.0, .11), (-21.0, -22.92, .13)):
+# Mortar and dirt where posts are let in: the pole, the guards' feet, the sign's.
+for px, py, r in ((-9.35, -23.1, .30), *((gx + s * .475, -23.2, .13) for gx in (-10.42, -8.28) for s in (-1, 1)), (-12.5, -23.0, .11)):
     d = np.hypot(X - px, Y - py) + wander(.09, .035, int(abs(px) * 10)); lay((np.array((.150, .146, .136), np.float32) if r < .2 else np.array((.040, .035, .029), np.float32)) * (fine * (.7 + .5 * noise(.12, 15)))[..., None], smooth(r, r - .03, d) * .92); lay(np.full((H, W, 3), .010, np.float32), crack(d - r, .012) * .7)
 
 # The sticker, read from the shop's side: "Do not run out into the roadway!!"

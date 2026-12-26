@@ -149,6 +149,33 @@ readdirSync(forecourt).filter((file) => /^card .*\.json$/.test(file)).map((file)
     layout.forecourt[name.slice(5)] = { ...(lies && { lies }), y: Number(back.toFixed(3)), window: window.map((v) => Number(v.toFixed(6))), rect: put(picture) };
   });
 layout.wires = JSON.parse(readFileSync(`${forecourt}/wires.json`));
+// The washing on the houses' lines, for the page to blow about: a corner each ten bytes, on the picture it hangs in.
+const EYE = [-3.6013, -49.9978, 3.0157];
+const hung = JSON.parse(readFileSync(`${from}/washing.json`));
+// A stove's smoke, but not from behind a nearer house.
+const nearest = read('near');
+layout.flues = hung.flues.filter(([name, fx, fy, fz]) => {
+  const [x0, x1, y0, y1] = nearest.about.window;
+  const u = Math.round(((fx - EYE[0]) / (fy - EYE[1]) - x0) / (x1 - x0) * nearest.w);
+  const v = Math.round((y1 - (fz - EYE[2]) / (fy - EYE[1])) / (y1 - y0) * nearest.h);
+  return name === 'near' || !(nearest.pixels[(v * nearest.w + u) * 4 + 3] > 0.1);
+});
+layout.washing = { columns: 6, rows: 5 };
+for (const name of ['mid', 'near']) {
+  const bytes = [];
+  hung.cloth.filter((cloth) => cloth.layer === name).forEach((cloth) => cloth.at.forEach((p, i) => {
+    const far = (layout.layers[name].y - EYE[1]) / (p[1] - EYE[1]);
+    const corner = Buffer.alloc(10);
+    corner.writeInt16LE(Math.round((EYE[0] + (p[0] - EYE[0]) * far) * 200), 0);
+    corner.writeInt16LE(Math.round((EYE[2] + (p[2] - EYE[2]) * far) * 200), 2);
+    for (let c = 0; c < 3; c += 1) corner[4 + c] = encode(cloth.color[i][c] * SKY[c]);
+    corner[7] = cloth.seen[i] * 255;
+    corner[8] = Math.min(255, Math.round(cloth.drop[i] * 255));
+    corner[9] = Math.round(cloth.when[i] * 255);
+    bytes.push(corner);
+  }));
+  layout.washing[name] = { data: Buffer.concat(bytes).toString('base64') };
+}
 const height = Math.ceil((y + row) / 4) * 4;
 layout.size = [WIDTH, height];
 const atlas = Buffer.alloc(WIDTH * height * 4);

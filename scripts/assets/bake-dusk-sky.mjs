@@ -3,83 +3,69 @@
 //   node scripts/assets/bake-dusk-sky.mjs belfast_sunset_puresky_8k.hdr
 //
 // The source is Poly Haven's "Belfast Sunset (Pure Sky)", CC0. Output, in public/models/fuji/:
-//   sky.webp, sky-mobile.webp   the clouds on the panorama's cloudy side, horizon to SKY_TOP degrees
-//                               up: each pixel's light over the sky's around it (so the shader can
-//                               light the same clouds with its own dusk), r stored as r / (1 + r)
+//   sky.webp, sky-mobile.webp   its clouds as they were, from well to the left of the view (the wind brings
+//                               those in) to a little right of it, FOOT to TOP degrees up; graded to the
+//                               scene's violet and peach. Stored as sqrt(c / (1 + c)), c linear
 //   dusk-environment.hdr        the whole sky small, over dark ground, for lighting and reflections,
-//                               turned so the scene's straight-ahead (-z) is column AHEAD
+//                               turned so the scene's straight-ahead (-z) is column ENVIRONMENT_AHEAD
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import sharp from 'sharp';
 import { FloatType } from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 
 const OUT = new URL('../../public/models/fuji/', import.meta.url).pathname;
-// In fractions of the panorama's width. duskSky.js carries the same LEFT, RIGHT, AHEAD and SKY_TOP.
-const LEFT = 0.02;
-const RIGHT = 0.64;
-const AHEAD = 0.49;
-const SKY_TOP = 76;
+// Degrees: bearings from straight ahead, heights above the horizon. duskPhoto.js carries the same four.
+const WEST = -118;
+const EAST = 52;
+const FOOT = 1.7; // under it, the panorama's own ground shows
+const TOP = 62;
+const AHEAD = 0.53; // the panorama's column straight ahead: its sunset comes just off the view's right
+const ENVIRONMENT_AHEAD = 0.49;
 const EXPOSURE = 0.3; // the median sky lands about here
 
 const file = readFileSync(process.argv[2]);
 const { data, width, height } = new HDRLoader().setDataType(FloatType)
   .parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
 
-const x0 = Math.round(LEFT * width);
-const x1 = Math.round(RIGHT * width);
-const y0 = Math.round((90 - SKY_TOP) / 180 * height);
-const y1 = Math.round(height / 2);
-const cropWidth = x1 - x0;
-const cropHeight = y1 - y0;
-// The sky around each point: the crop averaged into cells, then blurred.
-const CELL = 32;
-const cw = Math.ceil(cropWidth / CELL);
-const ch = Math.ceil(cropHeight / CELL);
-let around = new Float32Array(cw * ch * 3);
-const count = new Float32Array(cw * ch);
-for (let y = 0; y < cropHeight; y += 4) for (let x = 0; x < cropWidth; x += 4) {
-  const cellAt = Math.floor(y / CELL) * cw + Math.floor(x / CELL);
-  count[cellAt] += 1;
-  for (let c = 0; c < 3; c += 1) around[cellAt * 3 + c] += Math.log(data[((y + y0) * width + x + x0) * 4 + c] + 1e-4);
-}
-for (let i = 0; i < around.length; i += 1) around[i] /= count[Math.floor(i / 3)];
-const blur = (source, dx, dy, sigma) => {
-  const result = new Float32Array(source.length);
-  const reach = Math.ceil(sigma * 2.5);
-  for (let y = 0; y < ch; y += 1) for (let x = 0; x < cw; x += 1) {
-    let total = 0;
-    for (let i = -reach; i <= reach; i += 1) {
-      const weight = Math.exp(-i * i / (2 * sigma * sigma));
-      const from = (Math.min(ch - 1, Math.max(0, y + i * dy)) * cw + Math.min(cw - 1, Math.max(0, x + i * dx))) * 3;
-      total += weight;
-      for (let c = 0; c < 3; c += 1) result[(y * cw + x) * 3 + c] += source[from + c] * weight;
-    }
-    for (let c = 0; c < 3; c += 1) result[(y * cw + x) * 3 + c] /= total;
-  }
-  return result;
+const clamp = (v) => Math.min(1, Math.max(0, v));
+const smooth = (from, to, v) => { const t = clamp((v - from) / (to - from)); return t * t * (3 - 2 * t); };
+const mix = (one, other, t) => one.map((v, c) => v * (1 - t) + other[c] * t);
+const light = (c) => c[0] * 0.25 + c[1] * 0.6 + c[2] * 0.15;
+// duskSky.js's gradient: the hues the rest of the scene is lit by.
+const dusk = (bearing, height) => {
+  const up = Math.sin(height);
+  const toward = (Math.sin(bearing) * 0.86 + Math.cos(bearing) * 0.51) * 0.5 + 0.5;
+  let color = mix(mix([0.62, 0.33, 0.33], [1.25, 0.56, 0.30], toward * toward), mix([0.46, 0.235, 0.36], [0.74, 0.31, 0.33], toward), smooth(0, 0.13, up));
+  color = mix(color, [0.215, 0.165, 0.375], smooth(0.07, 0.36, up));
+  return mix(color, [0.050, 0.082, 0.235], smooth(0.26, 0.74, up));
 };
-around = blur(blur(around, 1, 0, 9), 0, 1, 3);
-const crop = Buffer.alloc(cropWidth * cropHeight * 6);
-for (let y = 0; y < cropHeight; y += 1) {
-  const cy = Math.min(ch - 1.001, Math.max(0, (y + 0.5) / CELL - 0.5));
-  for (let x = 0; x < cropWidth; x += 1) {
-    const cx = Math.min(cw - 1.001, Math.max(0, (x + 0.5) / CELL - 0.5));
-    const [ix, iy] = [Math.floor(cx), Math.floor(cy)];
-    const [fx, fy] = [cx - ix, cy - iy];
-    for (let c = 0; c < 3; c += 1) {
-      const g = (i, j) => around[((iy + j) * cw + ix + i) * 3 + c];
-      const base = (g(0, 0) * (1 - fx) + g(1, 0) * fx) * (1 - fy) + (g(0, 1) * (1 - fx) + g(1, 1) * fx) * fy;
-      const ratio = (data[((y + y0) * width + x + x0) * 4 + c] + 1e-4) / Math.exp(base);
-      crop.writeUInt16LE(Math.round(ratio / (1 + ratio) * 65535), (y * cropWidth + x) * 6 + c * 2);
-    }
+const [w, h] = [Math.round((EAST - WEST) / 360 * width), Math.round((TOP - FOOT) / 180 * height)];
+const pixels = new Uint16Array(w * h * 3);
+const RAD = Math.PI / 180;
+for (let y = 0; y < h; y += 1) {
+  const up = TOP - (y + 0.5) / h * (TOP - FOOT);
+  const row = Math.min(height / 2 - 1, Math.floor((90 - up) / 180 * height));
+  for (let x = 0; x < w; x += 1) {
+    const bearing = WEST + (x + 0.5) / w * (EAST - WEST);
+    const column = Math.floor(((bearing / 360 + AHEAD + 1) % 1) * width);
+    const at = (row * width + column) * 4;
+    let color = [data[at], data[at + 1], data[at + 2]].map((v) => v / 0.95);
+    const l = light(color);
+    // Its middle tones opened a little and its blaze held back, so the glow by the sun keeps its colours.
+    const bright = 0.285 * l ** 1.5 / (1 + 0.17 * l ** 1.5);
+    // What the sunset doesn't reach is lit by the violet overhead.
+    const hue = mix(dusk(bearing * RAD, up * RAD), [0.33, 0.215, 0.46], 0.62 * (1 - smooth(0.55, 1.7, l)));
+    const own = color.map((v) => Math.max(0, l + (v - l) * 1.75) / l);
+    color = mix(own, hue.map((v) => v / light(hue)), 0.60 - 0.28 * smooth(1.2, 5, l)).map((v) => v * bright);
+    for (let c = 0; c < 3; c += 1) pixels[(y * w + x) * 3 + c] = Math.round(Math.sqrt(color[c] / (1 + color[c])) * 65535);
   }
 }
-const pixels = new Uint16Array(crop.buffer, crop.byteOffset, crop.length / 2);
-for (const [name, w, quality] of [['sky', 3840, 92], ['sky-mobile', 2048, 88]]) {
-  const h = Math.round(cropHeight * w / cropWidth);
-  await sharp(pixels, { raw: { width: cropWidth, height: cropHeight, channels: 3 } })
-    .resize(w, h, { kernel: 'lanczos3' }).toColourspace('srgb').webp({ quality, effort: 6, smartSubsample: true }).toFile(`${OUT}${name}.webp`);
-  console.log(name, w, h, statSync(`${OUT}${name}.webp`).size);
+for (const [name, wide, quality] of [['sky', w, 94], ['sky-mobile', Math.round(w / 2), 90]]) {
+  const high = Math.round(h * wide / w);
+  // raw 16-bit in, its values untouched: they're not a screen's.
+  await sharp(pixels, { raw: { width: w, height: h, channels: 3 } })
+    .resize(wide, high, { kernel: 'lanczos3' }).sharpen({ sigma: 1.1, m1: 0.6, m2: 1.4 }).toColourspace('srgb').webp({ quality, effort: 6, smartSubsample: true }).toFile(`${OUT}${name}.webp`);
+  console.log(name, wide, high, statSync(`${OUT}${name}.webp`).size);
 }
 
 const EW = 256;
@@ -91,7 +77,7 @@ for (let y = 0; y < EH; y += 1) {
     const sum = [0, 0, 0];
     if (y < EH / 2) {
       // three.js looks along -z at a quarter of the way across an environment.
-      const from = Math.floor((x / EW - 0.25 + AHEAD + 1) % 1 * width);
+      const from = Math.floor((x / EW - 0.25 + ENVIRONMENT_AHEAD + 1) % 1 * width);
       for (let j = 0; j < step; j += 2) for (let i = 0; i < step; i += 2) {
         const at = ((y * step + j) * width + (from + i) % width) * 4;
         for (let c = 0; c < 3; c += 1) sum[c] += data[at + c] * EXPOSURE / (step * step / 4);

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { prepareMaterials } from './modelPrep.js';
 import { addLightAttribute, matteBakedMaterial, useBakedLight } from './bakedLight.js';
 import { createLawsonTown } from './lawsonTown.js';
+import { createSolidThings } from './solidThings.js';
+import { windTime } from './wind.js';
 import { REFLECTED_LAYER, createLotSurface } from './lotSurface.js';
 
 // The Lawson, the street around it, its car park and the rider, all lit by the light baked into
@@ -90,10 +92,11 @@ function createHalos() {
           gl_FragColor = vec4(uColor * glow, 1.0);
           #include <colorspace_fragment>
           gl_FragColor.rgb *= glow;
+          gl_FragColor.a = dot(gl_FragColor.rgb, vec3(1.0 / 3.0)); // what it hides, where it's kept as a picture
         }`,
       transparent: true, depthWrite: false, blending: THREE.CustomBlending,
       blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor,
-      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+      blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     }));
     halo.position.set(x, y, z);
     halo.renderOrder = 5;
@@ -102,7 +105,7 @@ function createHalos() {
   return group;
 }
 
-export function createLawsonStreet({ renderer, storeAsset, riderAsset, riderLight, maps, anisotropy, reflections }) {
+export function createLawsonStreet({ renderer, storeAsset, solidAsset, thingsAsset, riderAsset, riderLight, maps, anisotropy, reflections }) {
   const street = storeAsset.scene;
   const size = SHOP.getSize(new THREE.Vector3());
   const center = SHOP.getCenter(new THREE.Vector3());
@@ -117,11 +120,15 @@ export function createLawsonStreet({ renderer, storeAsset, riderAsset, riderLigh
   const halos = createHalos();
   halos.scale.setScalar(metre);
   halos.position.copy(origin);
-  const town = createLawsonTown(maps.town);
+  const solid = createSolidThings([solidAsset, thingsAsset], metre, origin, anisotropy);
+  solid.group.traverse((object) => object.layers.enable(REFLECTED_LAYER));
+  solid.group.scale.setScalar(metre);
+  solid.group.position.copy(origin);
+  const town = createLawsonTown(maps.town, solid.names);
   town.traverse((object) => object.layers.enable(REFLECTED_LAYER));
   town.scale.setScalar(metre);
   town.position.copy(origin);
-  store.add(street, lot.mesh, halos, town);
+  store.add(street, lot.mesh, halos, town, solid.group);
   // The shop's own bounds, in the store group's frame: what the page frames, and what's clicked.
   const shopBounds = SHOP.clone();
   shopBounds.min.multiplyScalar(metre).add(origin);
@@ -135,5 +142,5 @@ export function createLawsonStreet({ renderer, storeAsset, riderAsset, riderLigh
     useBakedLight(object.material, { reflect: 0.8, rim: [1.5, 1.05, 0.62] });
   });
   rider.traverse((object) => object.layers.enable(REFLECTED_LAYER));
-  return { store, rider, shopBounds, drawReflection: lot.drawReflection, setTime: lot.setTime, dispose: lot.dispose };
+  return { store, rider, shopBounds, drawReflection: lot.drawReflection, setTime: (seconds) => { lot.setTime(seconds); windTime.value = seconds; }, dispose: lot.dispose };
 }

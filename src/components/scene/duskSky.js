@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { CLOUDS_GLSL, createDuskClouds } from './duskClouds.js';
+import { createDuskClouds } from './duskClouds.js';
+import { PHOTO_GLSL, photoTexture } from './duskPhoto.js';
 import { LOW_CLOUD_GLSL } from './lowCloud.js';
+import { NOISE_GLSL, noiseUniform } from './noiseTile.js';
+import { PANORAMA_GLSL, TATTERS_GLSL } from './skyPanorama.js';
 
-// The home scene's sky: a dusk gradient (violet overhead to peach at the horizon, brightest toward
-// the sunset off to the right) behind clouds with real depth (duskClouds.js), which lie where they
-// did in a Poly Haven panorama. That's kept as how much brighter or darker each point is than the
-// sky around it (scripts/assets/bake-dusk-sky.mjs).
+// The home scene's sky: a photographed evening's clouds, drifting (duskPhoto.js), sinking at the horizon
+// into the haze of a dusk gradient (violet overhead to peach, brightest toward the sunset off to the right).
 
 // The gradient alone, for anything that fades into the sky or reflects it: the terrain's haze
 // (fujiTerrain.js) and the wet ground (lotSurface.js).
@@ -40,13 +41,21 @@ export const DUSK_GLSL = /* glsl */ `
   }
 `;
 
+// The sky's film grain, which also hides the steps between its shades.
+const GRAIN_GLSL = `
+  float grain(vec2 at, float seconds) {
+    vec3 q = fract(vec3((at + fract(seconds) * 61.0).xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return (fract((q.x + q.y) * q.z) - 0.5) / 128.0;
+  }`;
+
 export function createDuskSky(cloudMap, { small = false } = {}) {
-  cloudMap.wrapS = THREE.MirroredRepeatWrapping;
-  cloudMap.colorSpace = THREE.NoColorSpace;
-  const clouds = createDuskClouds(cloudMap, { small });
+  const clouds = createDuskClouds({ small });
   const shared = clouds.low.uniforms;
   const uniforms = {
-    ...clouds.uniforms,
+    uPhoto: { value: photoTexture(cloudMap) },
+    uNoise: noiseUniform(),
+    uSummit: { value: clouds.low.summit },
     ...shared,
     uTime: { value: 0 },
     uUnproject: { value: new THREE.Matrix4() },
@@ -67,10 +76,14 @@ export function createDuskSky(cloudMap, { small = false } = {}) {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform vec2 uSummit;
       varying vec3 vRay;
       ${DUSK_GLSL}
-      float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-      ${CLOUDS_GLSL}
+      ${GRAIN_GLSL}
+      ${PANORAMA_GLSL}
+      ${NOISE_GLSL}
+      ${TATTERS_GLSL}
+      ${PHOTO_GLSL}
       ${LOW_CLOUD_GLSL}
       void main() {
         vec3 dir = normalize(vRay);
@@ -81,28 +94,33 @@ export function createDuskSky(cloudMap, { small = false } = {}) {
           #include <colorspace_fragment>
           return;
         }
-        vec4 cloud = cloudsAt(dir);
-        // The far ones sink into the glow.
-        cloud *= 1.0 - 0.55 * exp(-max(dir.y, 0.0) * 13.0);
-        vec3 color = duskGradient(dir) * (1.0 - cloud.a) + cloud.rgb;
+        vec3 color = photoSky(dir, uTime);
         // The horizon's haze, over the clouds' feet; below it, dark land.
-        color = mix(color, duskGradient(vec3(dir.x, 0.012, dir.z)), 0.72 * exp(-max(dir.y, 0.0) * 21.0));
+        color = mix(color, duskGradient(vec3(dir.x, 0.012, dir.z)), 0.80 * exp(-max(dir.y, 0.0) * 24.0));
         color = mix(color, duskLand(dir), 1.0 - smoothstep(-0.007, 0.001, dir.y));
-        vec4 low = lowCloud(dir, 1000.0);
+        // The mountain's own cloud, no higher than it and close about it: elsewhere, it's the photograph's.
+        vec4 low = lowCloud(dir, 1000.0) * (1.0 - smoothstep(0.085, 0.150, dir.y))
+          * smoothstep(0.935, 0.975, dot(normalize(dir.xz), normalize(uSummit)));
         color = color * (1.0 - low.a) + low.rgb;
         gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-        gl_FragColor.rgb += (hash(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 128.0;
+        gl_FragColor.rgb += grain(gl_FragCoord.xy, uTime);
       }`,
     depthWrite: false,
   }));
   mesh.frustumCulled = false;
   // After the mountain, and at the back of the depth buffer: none of it is drawn behind there.
   mesh.renderOrder = -15;
+  const corner = new THREE.Vector3();
+  const eye = new THREE.Vector3();
   mesh.onBeforeRender = (renderer, scene, camera) => {
     uniforms.uUnproject.value.copy(camera.projectionMatrixInverse);
     uniforms.uTurn.value.copy(camera.matrixWorld);
+    // How much of the sky that takes in, with a little to spare: the clouds are worked out no further.
+    const edges = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => corner.set(x, y, 0.5).unproject(camera).sub(eye.setFromMatrixPosition(camera.matrixWorld)).normalize().clone()));
+    const bearings = edges.map((d) => THREE.MathUtils.radToDeg(Math.atan2(d.x, -d.z)));
+    clouds.see(Math.min(...bearings) - 2, Math.max(...bearings) + 2, THREE.MathUtils.radToDeg(Math.asin(Math.max(...edges.map((d) => d.y)))) + 2);
   };
   return {
     mesh,

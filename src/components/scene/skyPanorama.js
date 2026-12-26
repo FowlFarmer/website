@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 // Clouds worked out properly cost far too much for a whole screen every frame, but the viewpoint
-// hardly moves. So each layer of them is drawn into a panorama (bearing across, height up), a few
-// rows a frame, and a new one is finished every `period` seconds. In between, the page slides the
+// hardly moves. So each layer of them is drawn into a panorama (bearing across, height up), a
+// slice at a time (SLICES: a graphics chip fetches and stores the whole picture for each, however few
+// rows are drawn, so slivers every frame cost far more than the clouds do), and a new one is finished every `period` seconds. In between, the page slides the
 // last two along with that layer's wind and fades from one to the other.
+const SLICES = 14;
 export const VIEW = { west: -64, east: 34, top: 52 }; // degrees from straight ahead, and up
 
 // The last tatters of a cloud's edge, finer than its panorama can hold, -0.5 to 0.5 or so. Their size is
@@ -68,20 +70,33 @@ export function createPanorama({ march, width, period, delay = 0 }) {
     texel: { value: new THREE.Vector4() }, // a point's size in each: the opening one is smaller
   };
   let row = 0; // of the one being drawn
+  let slices = 0; // drawn, ever
   let clock = 0;
   let turned = 0;
   let span = period - delay;
+  // The part of it on the screen, as shares of its width and height: from, to, up to. The rest isn't
+  // worked out. `area`: the one being drawn's; `covered`: what the one shown holds.
+  const ALL = [0, 1, 1];
+  let wanted = ALL;
+  let area = ALL;
+  let covered = ALL;
+  let hurry = 0; // how many are still to be drawn quickly, the view having opened onto what's missing
   const drawnAt = [0, 0, 0]; // the moment each shows: before, after, next
 
+  const done = () => row / Math.ceil(skies[2].height * area[2]);
   const drawRows = (renderer, share) => into(renderer, () => {
     const { width: across, height: tall } = skies[2];
-    const rows = Math.min(Math.ceil(tall * share), tall - row);
+    const [from, to, up] = area;
+    const need = Math.ceil(tall * up);
+    const rows = Math.min(Math.ceil(need * share), need - row);
     march.material.uniforms.time.value = drawnAt[2];
     skies[2].scissorTest = true;
-    skies[2].scissor.set(0, row, across, rows);
+    skies[2].scissor.set(Math.floor(across * from), row, Math.ceil(across * (to - from)), rows);
     renderer.setRenderTarget(skies[2]);
     march.render(renderer);
     row += rows;
+    slices += 1;
+    if (row >= need) row = tall;
   });
   const measure = () => {
     const [before, after] = [uniforms.before, uniforms.after].map(({ value }) => skies.find((sky) => sky.texture === value));
@@ -95,14 +110,23 @@ export function createPanorama({ march, width, period, delay = 0 }) {
     uniforms.after.value = skies[1].texture;
     measure();
     row = 0;
+    covered = area;
+    area = wanted;
+    if (hurry) hurry -= 1;
     turned = at;
     span = next;
     // The opening one was small, to be ready soon.
     if (skies[2].width !== width) skies[2].setSize(width, height);
   };
 
+  const aim = (at) => {
+    const mix = Math.min(1, Math.max(0, (at - turned) / span));
+    uniforms.blend.value.set(at - drawnAt[0], at - drawnAt[1], mix * mix * (3 - 2 * mix));
+  };
+
   return {
     uniforms,
+    get slices() { return slices; },
     // The first, small and a share at a time, so the page is soon up and stays responsive.
     prepare: async (renderer, pause, stopped) => {
       skies[2].setSize(Math.round(width * 0.6), Math.round(height * 0.6));
@@ -116,13 +140,30 @@ export function createPanorama({ march, width, period, delay = 0 }) {
       uniforms.before.value = skies[1].texture;
       measure();
     },
-    update: (renderer, step) => {
-      clock += step;
-      if (row < skies[2].height) drawRows(renderer, step / (span * 0.92));
-      if (row >= skies[2].height && clock - turned >= span) turn(clock, period);
-      const mix = Math.min(1, Math.max(0, (clock - turned) / span));
-      uniforms.blend.value.set(clock - drawnAt[0], clock - drawnAt[1], mix * mix * (3 - 2 * mix));
+    // Which part of the sky the view takes in: bearings from and to, and how high, in degrees.
+    see: (west, east, top) => {
+      const x = (bearing) => THREE.MathUtils.clamp((bearing - VIEW.west) / (VIEW.east - VIEW.west), 0, 1);
+      const [from, to, up] = [x(west), x(east), Math.min(1, Math.max(0, top / VIEW.top) ** 0.7)];
+      // In steps, so the view's swaying changes nothing.
+      const step = 1 / 32;
+      wanted = [Math.floor(from / step) * step, Math.ceil(to / step) * step, Math.min(1, Math.ceil(up / step) * step)];
+      if (!hurry && (wanted[0] < Math.min(covered[0], area[0]) || wanted[1] > Math.max(covered[1], area[1]) || wanted[2] > Math.max(covered[2], area[2]))) {
+        area = wanted;
+        row = 0;
+        hurry = 2;
+      }
     },
+    update: (renderer, step, busy = false) => {
+      clock += step;
+      const quick = hurry ? 0.5 : span;
+      // As much as should be done by now, a slice at a time, but for a frame with something else to draw.
+      const due = (clock - turned) / (quick * 0.9);
+      if (row < skies[2].height && done() < due && !(busy && done() + 1.5 / SLICES > due)) drawRows(renderer, hurry ? 0.5 : 1 / SLICES);
+      if (row >= skies[2].height && clock - turned >= quick) turn(clock, hurry > 1 ? 0.5 : period);
+      aim(clock);
+    },
+    // All of the next one at once, for timing it.
+    whole: (renderer) => { row = 0; drawRows(renderer, 1); },
     dispose: () => {
       skies.forEach((sky) => sky.dispose());
       march.material.dispose();
