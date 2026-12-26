@@ -16,18 +16,21 @@ export const SKY_VIEW = { west: 62, east: 138, top: 32 }; // degrees
 const PERIOD = 3.6;
 // (A few rows every frame. Fewer, larger shares were tried: no quicker in all, and each one a hitch.)
 const NOISE = 96;
-const START = 2190; // the moment it opens on, in seconds: a good sky
+const START = 2207; // the moment it opens on, in seconds: a good sky
 // As through a wide lens: this much more sky each way than there'd be behind the mountains, so that its
 // clouds are seen whole, from beneath, and not only edge on along the horizon.
 const LENS = { middle: 107.5, across: 1.7, up: 2.35, lift: 1.4 };
 // One sun for everything: the mountains', the ledge's, the real sky's, and these clouds': behind the viewer,
 // to the right (bearing 257; build-yosemite.py's SUN, SUNSET). Here, as it stands through the lens.
-const SUN = { azimuth: 234.7, elevation: 2.0 };
-// The real sky's cloud colours, as measured on this side of it: lit; lit through much cloud; and where
-// no sun reaches.
-const LIT = { bright: '1.00, 0.44, 0.100', deep: '0.80, 0.16, 0.10', none: '0.25, 0.135, 0.245' };
+const SUN = { azimuth: 234.7, elevation: 1.6 };
+// The evening's cloud colours: warm white where lit, peach through more of it; and where no sun reaches,
+// a soft lilac grey, bluer towards their tops.
+const LIT = { bright: '1.00, 0.61, 0.32', deep: '0.96, 0.44, 0.27', none: '0.50, 0.39, 0.47', above: '0.56, 0.52, 0.64' };
 // Metres a second: brisker than life, since a real sky seems to stand still.
-export const WIND = new THREE.Vector2(172, 66);
+// East and south: across the view from left to right, and a little away.
+export const WIND = new THREE.Vector2(-12, 184);
+// How many low clouds, how torn (0 puffy, 2 wispy), how dense: settled by the owner with FrameMeter.jsx's sliders.
+const KINDS = [1.35, 2, 3.8];
 
 const radians = THREE.MathUtils.degToRad;
 const towards = ({ azimuth, elevation }) => new THREE.Vector3(
@@ -111,12 +114,13 @@ const WEATHER = `
     vec2 q = ground + (vec2(soft(vec3(ground / 52000.0, 0.21)), soft(vec3(ground / 52000.0, 0.71))) - 0.5) * 16000.0;
     float slow = time * 0.00045;
     float wide = soft(vec3(q / 88000.0, 0.13 + slow)), near = soft(vec3(q / 31000.0, 0.47 + slow * 2.0));
-    float much = (wide - 0.5) * 1.9 + (near - 0.5) * 1.75 + 0.30;
+    float much = (wide - 0.5) * 1.9 + (near - 0.5) * 1.80 + 0.235 + (kinds.x - 1.0) * 0.27;
+    if (kinds.x < 0.01) much = 0.0;
     return vec2(clamp(much, 0.0, 1.0), clamp((soft(vec3(q / 42000.0, 0.83 + slow)) - 0.40) * 3.2, 0.0, 1.0));
   }`;
 
 // Of the thickest cloud, a metre; and how far towards the sun each step looks for itself.
-const DENSE = 0.0135;
+const DENSITY = '(0.0058 * kinds.z)';
 const NEAR = 420;
 
 // The banks' substance, for whatever needs to ask where cloud is (sky/cloudLight.js too).
@@ -127,6 +131,7 @@ const FIELD = `
   uniform float time;
   uniform vec2 wind;
   uniform vec3 toSun;
+  uniform vec3 kinds; // how many (x), how torn (y: 0 puffy, 2 wispy) and how dense (z)
   const float EARTH = 6371000.0;
   float soft(vec3 p) { return texture(noise, p).a; }
   float remap(float v, float low, float high) { return clamp((v - low) / (high - low), 0.0, 1.0); }
@@ -143,7 +148,8 @@ const FIELD = `
     kind.x -= 0.24 * (1.0 - smoothstep(2500.0, 7500.0, length(p.xz)));
     if (kind.x < 0.02) return 0.0;
     float h = (height - LOW) / (HIGH - LOW);
-    float tall = mix(0.16, 0.72, kind.y * kind.x);
+    float puffy = clamp(1.0 - kinds.y, 0.0, 1.0), wispy = clamp(kinds.y - 1.0, 0.0, 1.0);
+    float tall = mix(0.16, 0.72, kind.y * kind.x) * (1.0 + 0.7 * puffy - 0.45 * wispy);
     float up = h / tall;
     if (up <= 0.0 || up >= 1.15) return 0.0;
     float shape = smoothstep(0.0, 0.22, up) * (1.0 - smoothstep(0.30, 1.15, up));
@@ -159,8 +165,8 @@ const FIELD = `
     e = vec3(dot(e.xz, ASIDE), e.y * 0.78, dot(e.xz, ONWARD) / 1.9);
     float torn = (texture(noise, e / 3000.0).g - 0.55) * 0.62 + (soft(e / 2300.0) - 0.5) * 0.52;
     if (fine) torn += (soft(e / 1000.0 + 0.2) - 0.5) * 0.36 * (1.0 - smoothstep(260.0, 620.0, stride)) + (soft(e / 430.0 + 0.6) - 0.5) * 0.23 * (1.0 - smoothstep(110.0, 270.0, stride)) + (soft(e / 185.0) - 0.5) * 0.14 * (1.0 - smoothstep(48.0, 120.0, stride));
-    body += torn * mix(1.25, 0.80, clamp(up, 0.0, 1.0));
-    body = clamp(body / 0.74, 0.0, 1.0);
+    body += torn * mix(1.25, 0.80, clamp(up, 0.0, 1.0)) * (1.0 - 0.60 * puffy + 0.85 * wispy);
+    body = clamp(body / (0.74 - 0.30 * puffy + 0.20 * wispy), 0.0, 1.0);
     return body * body * (2.2 - 1.2 * body);
   }
   float banks(vec3 p, float height, bool fine) { return banks(p, height, fine, 0.0); }`;
@@ -172,7 +178,7 @@ const cloudShader = `
   ${FIELD}
   ${SKY.replace('uniform vec3 toSun;', '').replace(/const float EARTH[^;]*;/, '')}
   ${LIGHT_GLSL}
-  ${sunwardGLSL({ near: NEAR, dense: DENSE })}
+  ${sunwardGLSL({ near: NEAR, dense: DENSITY })}
   uniform bool direct; // every step finding the sun for itself: slow, and what the block's judged by
   float lobe(float c, float g) { return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5) * 0.25 / PI; }
   // Sunlight through so much cloud, bounced within it once, twice, and many times: each bounce goes
@@ -185,7 +191,7 @@ const cloudShader = `
     }
     return sum;
   }
-  const float DENSE = ${DENSE.toFixed(5)};
+  #define DENSE ${DENSITY}
 
   // How much cloud lies between a place and the sun: looked at closely for the first of it, for crisp
   // creases, and from there on as the block has it.
@@ -223,9 +229,9 @@ const cloudShader = `
         float take = thick * DENSE, gone = exp(-take * small);
         float h = clamp((height - LOW) / (HIGH - LOW), 0.0, 1.0);
         float deep = shadow(p, height);
-        vec3 sun = mix(vec3(${LIT.bright}), vec3(${LIT.deep}), smoothstep(0.2, 4.0, deep)) * glow(deep * 1.7, c) * 11.0;
+        vec3 sun = mix(vec3(${LIT.bright}), vec3(${LIT.deep}), smoothstep(0.2, 4.0, deep)) * glow(deep * 1.7, c) * 9.0;
         // Where no sun comes, the sky's own light: a little more of it above, less at heart.
-        vec3 around = vec3(${LIT.none}) * mix(0.80, 1.05, h) * mix(1.0, 0.72, smoothstep(0.0, 0.6, thick));
+        vec3 around = mix(vec3(${LIT.none}), vec3(${LIT.above}), smoothstep(0.05, 0.6, h)) * mix(1.0, 0.72, smoothstep(0.0, 0.6, thick));
         vec3 air = exp(-AIR * t);
         light += through * (1.0 - gone) * ((sun + around) * air + haze * (1.0 - air));
         through *= gone;
@@ -291,8 +297,10 @@ export function createYosemiteClouds({ size = 2560, sunset, direct = false } = {
   const slice = new FullScreenQuad(material(noiseShader, { slice: { value: 0 } }));
   // One moment for all three: the panorama being drawn's.
   const moment = { value: 0 };
-  const substance = { noise: { value: block.texture }, time: moment, wind: { value: WIND }, toSun: { value: toSun } };
-  const light = createCloudLight({ field: FIELD, uniforms: substance, near: NEAR, dense: DENSE, overhead: false });
+  const kinds = { value: new THREE.Vector3(...KINDS) };
+  let changed = false, redrawnAt = 0;
+  const substance = { kinds, noise: { value: block.texture }, time: moment, wind: { value: WIND }, toSun: { value: toSun } };
+  const light = createCloudLight({ field: FIELD, uniforms: substance, near: NEAR, dense: DENSITY, overhead: false });
   const march = new FullScreenQuad(material(cloudShader, { ...substance, ...light.uniforms, lightAge: { value: 0 }, direct: { value: direct }, sunset: { value: sunset } }));
   const uniforms = {
     sunset: { value: sunset },
@@ -363,6 +371,12 @@ export function createYosemiteClouds({ size = 2560, sunset, direct = false } = {
     // The light in it (sky/cloudLight.js).
     light,
     age: () => clock - moment.value,
+    // How many, how torn, how dense, instead of KINDS (FrameMeter.jsx's sliders).
+    setKinds: (count, shape, density) => {
+      if (kinds.value.x === count && kinds.value.y === shape && kinds.value.z === density) return;
+      kinds.value.set(count, shape, density);
+      changed = true;
+    },
     // The first sky, a share at a time so the page stays responsive. `stopped` cuts it short.
     prepare: async (renderer, stopped = () => false) => {
       // Compiled as they'll be drawn: into a target, not the screen.
@@ -399,6 +413,14 @@ export function createYosemiteClouds({ size = 2560, sunset, direct = false } = {
       if (!step) return;
       clock += step;
       uniforms.clock.value = clock;
+      if (changed && time - redrawnAt > 0.12) {
+        // Someone's trying them out: a new sky at once.
+        changed = false;
+        redrawnAt = time;
+        light.begin();
+        row = 0;
+        for (let i = 0; i < 2; i += 1) { drawnAt[2] = clock; lightUp(renderer, light.slices); drawRows(renderer, height); turn(clock); }
+      }
       uniforms.lightAge.value = clock - moment.value;
       // The light first, in the first tenth of the time, then the clouds by it.
       if (!lit) lightUp(renderer, Math.ceil(light.slices * step / (PERIOD * 0.10)));

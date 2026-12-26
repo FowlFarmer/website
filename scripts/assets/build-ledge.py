@@ -7,7 +7,7 @@ path-traced in the evening's light, and that light baked onto a mesh light enoug
     venv/bin/python scripts/assets/build-ledge.py WORK grass           # grass.bin alone
 
 Put scripts/assets/gently.py in front of `bake`. WORK also needs plain.glb (plain-kitsune.mjs): he
-casts his shadow. Then: build-yosemite.py WORK figure, and optimize-yosemite.mjs WORK 64000 shelf,figure.
+casts his shadow, and skylight.exr (build-yosemite.py WORK skylight): the evening that lights it. Then: build-yosemite.py WORK figure, and optimize-yosemite.mjs WORK 64000 shelf,figure.
 The scans are Poly Haven's (CC0), kept whole: rock pieced together from parts of them looked false."""
 import json
 import math
@@ -24,7 +24,7 @@ SEAT = (-.5595, -1.2617, -12.2131)
 FIGURE = ((-.181638, 0, -.934447, -.714625), (0, .951936, 0, -.496936), (.934447, 0, -.181638, -12.616507), (0, 0, 0, 1))
 HEADING = (-.27249, -.96216)
 # Towards the sun: to his right, behind him, up. (Round to the side of the mountains' own, so it rakes.)
-SUN = (.72, -.66, .34)
+SUN = (.72, -.66, .26)
 # The rocks, in metres about his seat: to his right, ahead of him, up. `top`: a spot (right, ahead) and
 # how high the rock's top is there. `share`: how finely it's drawn on the page. `keep`: its triangles there.
 ROCKS = [
@@ -186,6 +186,26 @@ def build():
     corners, faces, blades = [], [], []
     noise = lambda x, y, size, seed: fractal(Vector((x / size + seed * 7.3, y / size - seed * 3.1, seed * 1.7)), 1., 2.1, 4) / 1.2  # about -1 to 1
     beneath = lambda x, y: scene.ray_cast(graph, about @ Vector((x, y, 6)), Vector((0, 0, -1)))
+    # Then only where the owner wants it (more, or any on a slope, was the rocks "growing hairs"): his rock's top,
+    # but none to his left; the crack below it, a little to the right of where it would fall; some along the
+    # level top of the rock to his right; and the one patch low on the wall.
+    choice = random.Random(3)
+    def kept(a, b, place, normal):
+        high = (about.inverted() @ place).z
+        if high < -2.4:
+            return place
+        if -.5 < high < .22 and a < 3.7:
+            return place if a > -.30 and normal.z > .78 and choice.random() < .8 else None
+        if a > 3.7:
+            return place if normal.z > .90 and high > .55 and choice.random() < .34 else None
+        if not (.9 < a < 2.1 and -3.75 < b < -2.9):
+            return None
+        # Along to the right, then towards the viewer until it's out from under his rock.
+        for step in range(70):
+            found, spot, slope, _, rock, _ = beneath(a + .42, b + .60 - step * .02)
+            if found and rock.name.split('.')[0] == rocks[1].name.split('.')[0] and (rock.matrix_world.translation - rocks[1].matrix_world.translation).length < .01 and slope.z > .6:
+                return spot
+        return None
     for _ in range(420000):
         a, b = rng.uniform(-3, 9), rng.uniform(-7.5, 2.5)
         patch = noise(a, b, 1.9, 1) * .65 + noise(a, b, .42, 2) * .5 + noise(a, b, .11, 3) * .28
@@ -220,6 +240,10 @@ def build():
         turn = noise(a, b, .8, 4) * 5. + rng.gauss(0, 1.15)
         wide, over = rng.uniform(.0016, .0040), min(max(rises[1], 0), 1)
         way = Vector((math.cos(turn), math.sin(turn), 0))
+        spot = kept(a, b, place, normal)
+        if spot is None:
+            continue
+        place = spot
         blades.append((place - Vector((0, 0, .012)), turn, tall, bend, wide, over))
         aside, first = Vector((-way.y, way.x, 0)) * wide, len(corners)
         for j in range(4):
@@ -250,14 +274,28 @@ def build():
             item.data.materials.append(cloth)
 
     lamp = bpy.data.lights.new('Sun', 'SUN')
-    lamp.energy, lamp.color, lamp.angle = 13, (1, .47, .15), .009
+    lamp.energy, lamp.color, lamp.angle = 9, (1, .36, .08), .015
     sun = bpy.data.objects.new('Sun', lamp)
     scene.collection.objects.link(sun)
     sun.rotation_euler = (right * SUN[0] + ahead * SUN[1] + Vector((0, 0, SUN[2]))).to_track_quat('Z', 'Y').to_euler()
     scene.world = bpy.data.worlds.new('Dusk')
     scene.world.use_nodes = True
     dusk = scene.world.node_tree.nodes['Background']
-    dusk.inputs[0].default_value, dusk.inputs[1].default_value = (.36, .36, .86, 1), .85
+    # The mountains' own sky all round, turned so that its sun is over there too.
+    dusk.inputs[1].default_value = .16
+    tree = scene.world.node_tree
+    where, turn, evening = (tree.nodes.new('ShaderNode' + kind) for kind in ('TexCoord', 'Mapping', 'TexEnvironment'))
+    evening.image = bpy.data.images.load(at('skylight.exr'))
+    way = right * SUN[0] + ahead * SUN[1]
+    turn.inputs['Rotation'].default_value = (0, 0, -(math.radians(185.6 + 90) - math.atan2(way.x, way.y)))
+    tree.links.new(where.outputs['Generated'], turn.inputs[0])
+    tree.links.new(turn.outputs[0], evening.inputs[0])
+    # Plum in the shade, as the page draws the mountains' (yosemiteBackdrop.js).
+    plum = tree.nodes.new('ShaderNodeVectorMath')
+    plum.operation = 'MULTIPLY'
+    plum.inputs[1].default_value = (.95, .86, 1.32)
+    tree.links.new(evening.outputs[0], plum.inputs[0])
+    tree.links.new(plum.outputs[0], dusk.inputs[0])
 
     camera = bpy.data.objects.new('Page', bpy.data.cameras.new('Page'))
     scene.collection.objects.link(camera)

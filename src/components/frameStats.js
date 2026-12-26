@@ -32,6 +32,11 @@ export const TUNING_DEFAULTS = {
   frameCap: null, // null: the site's own (30 on low-power devices); 0: none
   riderTextures: null, // null: the site's own; 'mobile' 2048px, 'low' 1024px, '512' 512px (reload)
   scrolling: 'full', // while the page scrolls: 'full', 'half' (every other frame) or 'paused'
+  // The low clouds over Yosemite: how many, how torn (0 puffy, 2 wispy), how dense: the
+  // owner's own settings (yosemiteClouds.js's KINDS).
+  cloudCount: 1.35,
+  cloudShape: 2,
+  cloudDensity: 3.8,
   glassBlur: 1, // the glass cards' blur, as a share of its normal strength (App.css --glass-blur-scale)
   preciseGpu: false, // each stage its own GPU batch, so its timer times it alone
 };

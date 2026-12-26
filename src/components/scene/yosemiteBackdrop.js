@@ -82,9 +82,16 @@ const terrainFragment = `
     vec2 at = vBaked.xy / vBaked.w * 0.5 + 0.5;
     vec4 baked = texture2D(light, vec2(at.x, (at.y - below) / (1.0 - below)));
     vec3 color = baked.rgb;
-    // The alpenglow: sunlit rock (the warm part of the picture) deepening to its gold.
-    float sunlit = smoothstep(0.02, 0.28, color.r - color.b);
-    color *= mix(vec3(1.0), mix(vec3(0.96, 0.95, 0.96), vec3(1.05, 0.93, 0.80), glow), sunlit);
+    // The alpenglow: sunlit rock (the warm part of the picture), gold to orange, deepening as it comes.
+    float sunlit = smoothstep(0.17, 0.42, color.r - color.b);
+    // Rock out of the sun is never grey: plum where it's dark, rosy where it's pale. (Green things keep theirs.)
+    float rock = smoothstep(-0.05, 0.0, color.r - color.g) * (1.0 - sunlit);
+    color *= mix(vec3(1.0), mix(vec3(0.98, 0.97, 0.96), vec3(1.02, 0.90, 0.74), glow), sunlit);
+    float pale = dot(color, vec3(0.3, 0.6, 0.1)), light_ = smoothstep(0.15, 0.62, pale);
+    vec3 rosy = (color * 0.35 + pale * mix(vec3(1.17, 0.885, 1.06), vec3(1.22, 0.915, 0.90), light_) * 0.65) * mix(0.86, 1.02, light_);
+    // Less of it far off, where the blue is the air's own (Rayleigh's, baked in: build-yosemite.py's AIR).
+    color = mix(color, rosy, rock * (1.0 - 0.35 * smoothstep(3500.0, 10000.0, length(vPlace))));
+
     float low = smoothstep(-520.0, -860.0, vPlace.y) * (1.0 - exp(-length(vPlace) / 2600.0));
     float wisp = texture(noise, vec3((vPlace.xz - drift * 0.12) / 5200.0, vPlace.y / 2600.0 + time * 0.0006)).a;
     color = mix(color, vec3(0.42, 0.46, 0.60), low * smoothstep(0.36, 0.70, wisp) * mist);
@@ -180,6 +187,7 @@ export function createYosemiteBackdrop({ terrain, light, sunset, anisotropy = 1,
     camera,
     textures: [light, sunset],
     prepare: clouds.prepare,
+    setClouds: clouds.setKinds,
     setAspect,
     update,
     dispose: () => {

@@ -2207,6 +2207,8 @@ body[data-lore="open"] .scroll-hint {
   cursor: pointer;
 }
 .frame-meter:empty { display: none; }
+.frame-meter--clouds { margin-top: 4px; font-size: 12px; padding: 5px 10px; }
+.frame-clouds { width: 330px; font-size: 12px; pointer-events: auto; }
 .frame-meter[data-over="true"] { color: #ffb3b3; }
 .frame-audit {
   margin-top: 4px;
