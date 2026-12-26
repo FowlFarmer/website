@@ -21,6 +21,8 @@ import './experience/experience.css';
 // from a button in the corner instead of a tap on him.
 // Show the page anyway if the kitsune hasn't come in by then (a slow connection, a failed load).
 const REVEAL_FALLBACK_MS = 8000;
+// On phones he only starts loading on arrival, so there it waits no longer than the flight over takes.
+const PHONE_REVEAL_MS = 1800;
 // How far down, as a fraction of the screen height, before the scroll hint goes away.
 const HINT_SCROLL_FRACTION = 0.0625;
 // Scrolled further down than this (px), a tap on him goes back up to the role card.
@@ -47,12 +49,9 @@ export default function Quests() {
   const pageRef = useRef(null);
   const [hovered, setHovered] = useState(-1);
   const [archon, setArchon] = useState(true);
-  // Hidden until the kitsune starts fading in, unless the scene can't show it (3D off, a phone),
-  // or it's taking too long.
-  // On phones the kitsune only starts loading on arrival (sparing their data), so the page doesn't
-  // wait for him there: he fades into his band when he's ready.
-  const [revealed, setRevealed] = useState(() => !experienceStage.supported || experienceStage.shown
-    || window.matchMedia(MOBILE_SCENE_QUERY).matches);
+  // Hidden until the kitsune starts fading in, unless the scene can't show it (3D off), or it's taking
+  // too long. Phones wait less (PHONE_REVEAL_MS): he fades into his band when he's ready.
+  const [revealed, setRevealed] = useState(() => !experienceStage.supported || experienceStage.shown);
   // The scroll hint shows until you've scrolled a sixteenth of the screen.
   const [scrolled, setScrolled] = useState(() => pageScrollY() > window.innerHeight * HINT_SCROLL_FRACTION);
 
@@ -72,12 +71,12 @@ export default function Quests() {
   }), []);
   useEffect(() => {
     if (revealed) return undefined;
-    const fallback = window.setTimeout(() => setRevealed(true), REVEAL_FALLBACK_MS);
+    const fallback = window.setTimeout(() => setRevealed(true), phone ? PHONE_REVEAL_MS : REVEAL_FALLBACK_MS);
     const stop = onKitsuneShown((shown) => { if (shown) setRevealed(true); });
     // He may have come in between this page's first render and listening for him.
     if (experienceStage.shown) setRevealed(true);
     return () => { window.clearTimeout(fallback); stop(); };
-  }, [revealed]);
+  }, [revealed, phone]);
 
   useEffect(() => {
     // Phones scroll the page's own area; elsewhere the page scrolls (pageScroll.js).
@@ -144,7 +143,7 @@ export default function Quests() {
         {!phone && hint}
       </div>
       {phone && lore}
-      {phone && hint}
+      {phone && revealed && hint}
       {phone && revealed && !tapped && <p className="scroll-hint tap-hint" aria-hidden="true">tap →</p>}
       {phone && revealed && (
         <button type="button" className="lore-button" aria-label="Inspo" onClick={() => openLore(0, 0)}>?</button>

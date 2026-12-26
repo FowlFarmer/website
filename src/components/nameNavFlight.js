@@ -1,6 +1,6 @@
 import { PIECE_DIRECTIONS, petalRadius, shapeMask, tessellate, tracePiece } from './petalPieces.js';
 import { prepareNavPieces } from './calligraphyPetals.js';
-import { setNavFormation } from './navFormation.js';
+import { navHeld, setNavFormation } from './navFormation.js';
 import { onPageScroll, pageScrollY } from './pageScroll.js';
 
 // Scrolling past the intro, the name is worn away by the wind into the menu bar: specks lift off
@@ -95,7 +95,9 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
   const context = canvas.getContext('2d');
   // phase: 'banner' (the name shows), 'forming', 'bar' (the menu bar shows), 'clearing'
   // (bar items fading out before it breaks up), 'dissolving' (petals flying home).
-  let phase = pageScrollY() >= NAV_SCROLL_THRESHOLD ? 'bar' : 'banner';
+  // Coming home from a page with the bar up, it starts as the bar, and comes down once the pieces are ready.
+  let arriving = navHeld();
+  let phase = arriving || pageScrollY() >= NAV_SCROLL_THRESHOLD ? 'bar' : 'banner';
   let pieces = null;
   let barRows = 0;
   let barStale = true;
@@ -437,6 +439,13 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
     }
   };
 
+  const comeDown = () => {
+    if (!arriving) return;
+    arriving = false;
+    setNavFormation({ held: false });
+    update();
+  };
+
   resize();
   window.addEventListener('resize', resize);
   const stopFollowingScroll = onPageScroll(update);
@@ -484,11 +493,16 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
         done();
       }
     },
-    prepare: preparePieces,
+    prepare() {
+      preparePieces();
+      comeDown();
+    },
     usePieces(baked) {
-      if (pieces) return;
-      pieces = baked;
-      tileBarWhenIdle();
+      if (!pieces) {
+        pieces = baked;
+        if (!arriving) tileBarWhenIdle();
+      }
+      comeDown();
     },
     // The page is going. A flight up to the bar keeps going to its landing, then cleans up;
     // anything else stops now.

@@ -1,0 +1,28 @@
+<!doctype html><body style="margin:0;background:#000"><script type="module">
+// The evening sky, for sky-snap.mjs: alone, or (&cut=left,right,bottom,top) behind a test render of
+// the mountains (build-yosemite.py's test-cut.png), as the page will put them together.
+import * as THREE from '/node_modules/three/build/three.module.js';
+import { FullScreenQuad } from '/node_modules/three/examples/jsm/postprocessing/Pass.js';
+import { createYosemiteClouds, EVENING } from '/src/components/scene/yosemiteClouds.js';
+import BAKE from '/src/components/scene/yosemiteBake.json';
+const q = new URLSearchParams(location.search), part = q.get('cut')?.split(',').map(Number);
+const cut = part && await new THREE.TextureLoader().loadAsync('/test-cut.png');
+if (cut) cut.colorSpace = THREE.NoColorSpace;
+const tall = Math.tan(THREE.MathUtils.degToRad(BAKE.fov / 2)), wide = tall * BAKE.width / BAKE.height;
+const [w, e, s, n] = part ?? [0.2, 0.86, 0.6, 1];
+const W = 1600, H = Math.round(W * (n - s) * tall / ((e - w) * wide));
+const r = new THREE.WebGLRenderer({ preserveDrawingBuffer: true }); r.setSize(W, H, false); document.body.append(r.domElement);
+const c = createYosemiteClouds({ size: 3840, direct: q.has('direct'), sunset: await new THREE.TextureLoader().loadAsync('/models/yosemite/sky.webp') });
+const t0 = performance.now(); c.settle(r, Number(q.get('t') ?? 0));
+const show = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { ...c.uniforms, cut: { value: cut ?? null } }, toneMapped: false,
+  vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `varying vec2 vUv; uniform sampler2D cut; ${EVENING} void main(){
+    vec2 at = vec2(mix(${w.toFixed(4)}, ${e.toFixed(4)}, vUv.x), mix(${s.toFixed(4)}, ${n.toFixed(4)}, vUv.y)) * 2. - 1.;
+    float yaw = radians(${BAKE.yaw.toFixed(2)}), pitch = radians(${BAKE.pitch.toFixed(2)});
+    vec3 ahead = vec3(sin(yaw)*cos(pitch), sin(pitch), -cos(yaw)*cos(pitch)), aside = vec3(cos(yaw), 0., sin(yaw));
+    vec3 d = normalize(ahead + aside * at.x * ${wide.toFixed(5)} + cross(aside, ahead) * at.y * ${tall.toFixed(5)});
+    vec3 color = evening(d);
+    ${cut ? 'vec4 land = texture2D(cut, vUv); color = mix(color, land.rgb, land.a);' : ''}
+    gl_FragColor = vec4(color, 1.); }` }));
+show.render(r); const px = new Uint8Array(4); r.getContext().readPixels(0, 0, 1, 1, 6408, 5121, px); window.took = performance.now() - t0; window.done = true;
+</script>

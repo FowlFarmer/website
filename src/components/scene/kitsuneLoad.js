@@ -1,9 +1,13 @@
-import { KITSUNE_URLS } from '../experience/kitsuneFiles.js';
+import * as THREE from 'three';
+import { SEATED_KITSUNE_URLS } from '../experience/kitsuneFiles.js';
 import { PHONE_HIGHLIGHT_BOOST } from '../experience/experienceStage.js';
 import { createChimes } from '../experience/kitsuneChimes.js';
 import { setStage } from '../../bootLoader.js';
 import { markLoad, tuning } from '../frameStats.js';
 import { KITSUNE_LAYER } from './sceneConfig.js';
+import { YOSEMITE_FIGURE_LIGHT_URL, YOSEMITE_GRASS_URL, YOSEMITE_SHELF_URL, yosemiteShelfUrls } from './yosemiteFiles.js';
+import { createYosemiteGrass } from './yosemiteGrass.js';
+import { createYosemiteLedge } from './yosemiteLedge.js';
 
 // Loading the kitsune for the quests page into the scene (CherryBlossomScene.jsx): his files from
 // the downloads, built, his and his glow's shaders compiled (after the lighting, which changes
@@ -32,10 +36,31 @@ export function loadKitsuneStage({
     };
     next();
   });
+  // The ledge he sits on (yosemiteLedge.js).
+  const texture = (url) => fromDownloads(url).then(() => new THREE.TextureLoader().loadAsync(url));
+  const bytes = (url) => fromDownloads(url).then(() => new THREE.FileLoader().setResponseType('arraybuffer').loadAsync(url));
+  const loadShelf = () => Promise.all([
+    fromDownloads(YOSEMITE_SHELF_URL).then(() => loader.loadAsync(YOSEMITE_SHELF_URL)),
+    bytes(YOSEMITE_GRASS_URL).catch(() => null),
+    ...yosemiteShelfUrls(mobile).map(texture),
+  ]).then(([shelf, grass, lit, facing]) => {
+    const rock = createYosemiteLedge({ lit, facing, anisotropy: renderer.capabilities.getMaxAnisotropy() });
+    shelf.scene.traverse((object) => {
+      if (object.isMesh) object.material = rock;
+    });
+    // In a group of its own: the grass is told where it's rooted in the scene, not in the packed mesh.
+    const ledge = new THREE.Group().add(shelf.scene);
+    if (grass) ledge.add(createYosemiteGrass(new Float32Array(grass), rock.uniforms));
+    return ledge;
+  });
+  // His own shade there, traced beforehand. Without it he's merely lit flat.
+  const loadShade = () => bytes(YOSEMITE_FIGURE_LIGHT_URL).then((shade) => new Uint8Array(shade)).catch(() => null);
   const load = () => {
     markLoad('kitsune: requested');
     return Promise.all([import('../experience/kitsuneRig.js'), import('../experience/kitsuneHologram.js')])
-      .then(([rig, hologram]) => Promise.all(KITSUNE_URLS.map(fromDownloads)).then(() => rig.loadKitsuneAssets(loader)).then((assets) => {
+      .then(([rig, hologram]) => Promise.all([
+        Promise.all(SEATED_KITSUNE_URLS.map(fromDownloads)).then(() => rig.loadKitsuneAssets(loader, SEATED_KITSUNE_URLS)), loadShelf(), loadShade(),
+      ]).then(([assets, shelf, shade]) => {
         if (disposed()) return undefined;
         markLoad('kitsune: downloaded');
         setStage('kitsune build');
@@ -43,6 +68,8 @@ export function loadKitsuneStage({
           layer: KITSUNE_LAYER,
           highlightBoost: mobile ? PHONE_HIGHLIGHT_BOOST : 1,
           onHover,
+          shelf,
+          shade,
         });
         scene.add(kitsune.root);
         const chimes = createChimes();

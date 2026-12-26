@@ -14,6 +14,9 @@ const petalVertexShader = `
   attribute float aSpeed;
   attribute float aSpin;
   attribute float aTint;
+  attribute float aEdge;
+  varying float vEdge;
+  varying float vBlur;
   varying vec2 vUv;
   varying float vTint;
   varying float vGlow;
@@ -42,12 +45,18 @@ const petalVertexShader = `
 
     // Keep the nearest flakes from filling the viewport while preserving
     // normal perspective for the rest of the field.
-    float foregroundScale = smoothstep(1.4, 6.0, depth);
-    vec3 petal = position * aScale * mix(0.28, 1.0, foregroundScale);
-    // Small variations keep the shared mesh from looking stamped out.
-    float widthVariation = mix(0.90, 1.10, aTint);
+    float foregroundScale = smoothstep(1.4, 9.0, depth);
+    // Too close for the lens to hold: spread, and soft at the edge.
+    vBlur = 1.0 - smoothstep(4.0, 15.0, depth);
+    vEdge = aEdge;
+    vec3 petal = position * aScale * mix(0.24, 0.98, foregroundScale) * (1.0 + 0.35 * vBlur);
+    // No two alike: some narrow, some broad, some nearly flat and some curled right over.
+    float other = fract(aPhase * 7.13);
+    float widthVariation = mix(0.66, 1.08, other), curl = mix(0.7, 2.6, fract(aTint * 5.7 + other));
     petal.x *= widthVariation;
-    vec3 petalNormal = normalize(normal / vec3(widthVariation, 1.0, 1.0));
+    petal.z *= curl;
+    petal.x += petal.y * petal.y * (aTint - 0.5) * 2.2;
+    vec3 petalNormal = normalize(vec3(normal.x * curl / widthVariation, normal.y * curl, normal.z));
     petal.xy = rotate2d(time * aSpin + aWindMotion.z) * petal.xy;
     petalNormal.xy = rotate2d(time * aSpin + aWindMotion.z) * petalNormal.xy;
     petal.yz = rotate2d(time * (0.82 + aSpin * 0.22)) * petal.yz;
@@ -65,6 +74,9 @@ const petalVertexShader = `
 `;
 
 const petalFragmentShader = `
+  uniform float uOpacity;
+  varying float vEdge;
+  varying float vBlur;
   varying vec2 vUv;
   varying float vTint;
   varying float vGlow;
@@ -72,27 +84,26 @@ const petalFragmentShader = `
 
   void main() {
     float height = vUv.y;
-    float baseBlush = exp(-height * 5.5);
-    float edge = pow(abs(vUv.x - 0.5) * 2.0, 3.0);
-    vec3 ivoryPink = mix(vec3(1.0, 0.88, 0.90), vec3(1.0, 0.95, 0.94), vTint);
-    vec3 color = mix(ivoryPink, vec3(0.91, 0.51, 0.62), baseBlush * 0.48);
-
-    // Fine, fanning veins emerge from the narrow attachment point.
+    // Pale, blushing toward where it was joined.
+    vec3 flesh = mix(vec3(0.98, 0.83, 0.86), vec3(1.0, 0.92, 0.91), vTint);
+    flesh = mix(flesh, vec3(0.90, 0.50, 0.62), exp(-height * 4.5) * 0.6);
     float fan = (vUv.x - 0.5) / (0.16 + height * 0.84);
     float veinWave = abs(sin(fan * 24.0 + sin(height * 5.0 + fan * 3.0) * 0.32));
     float veinAA = max(fwidth(veinWave), 0.035);
-    float veins = 1.0 - smoothstep(0.035, 0.035 + veinAA, veinWave);
-    veins *= smoothstep(0.03, 0.22, height) * (1.0 - smoothstep(0.55, 0.98, height));
-    color = mix(color, vec3(0.84, 0.49, 0.58), veins * 0.065);
-    color = mix(color, vec3(1.0, 0.96, 0.95), edge * 0.22);
+    float veins = (1.0 - smoothstep(0.035, 0.035 + veinAA * 2.0, veinWave)) * smoothstep(0.03, 0.22, height) * (1.0 - smoothstep(0.55, 0.98, height)) * (1.0 - vBlur);
 
-    // Soft two-sided light gives the thin, cupped surface a translucent feel.
-    vec3 surfaceNormal = normalize(vNormal);
-    float light = abs(dot(surfaceNormal, normalize(vec3(-0.35, 0.65, 0.85))));
-    float transmission = pow(1.0 - abs(surfaceNormal.z), 2.0);
-    color *= 0.86 + light * 0.14;
-    color += vec3(0.045, 0.025, 0.025) * transmission;
-    gl_FragColor = vec4(color, mix(0.86, 0.96, vGlow));
+    // Lit by the low sun off to the right and the violet sky above; what falls on the far side
+    // comes through, warmer and pinker.
+    vec3 normal = normalize(vNormal);
+    if (!gl_FrontFacing) normal = -normal;
+    float sun = dot(normal, normalize(vec3(0.86, 0.22, 0.30)));
+    float through = max(-sun, 0.0), above = normal.y * 0.5 + 0.5;
+    vec3 light = mix(vec3(0.66, 0.52, 0.64), vec3(0.80, 0.74, 0.92), above) + vec3(0.50, 0.38, 0.30) * max(sun, 0.0) + vec3(0.40, 0.22, 0.22) * through * (1.0 - 0.5 * veins);
+    vec3 color = flesh * light * (1.0 - 0.10 * veins);
+    // Thin: seen edge on there's more of it to look through.
+    float body = mix(0.80, 0.96, pow(1.0 - abs(normal.z), 1.5));
+    float edge = smoothstep(0.0, mix(0.06, 1.0, vBlur), vEdge);
+    gl_FragColor = vec4(min(color, vec3(0.97)), body * edge * mix(1.0, 0.62, vBlur) * mix(0.82, 1.0, vGlow) * uOpacity);
   }
 `;
 
@@ -114,7 +125,7 @@ export function createPetalField(random, count) {
   shape.moveTo(0.015, -0.60);
   shape.bezierCurveTo(-0.10, -0.51, -0.37, -0.22, -0.43, 0.10);
   shape.bezierCurveTo(-0.49, 0.37, -0.33, 0.62, -0.14, 0.60);
-  shape.bezierCurveTo(-0.065, 0.60, -0.035, 0.52, 0.005, 0.475);
+  shape.bezierCurveTo(-0.065, 0.60, -0.035, 0.52, 0.005, 0.535);
   shape.bezierCurveTo(0.05, 0.53, 0.09, 0.61, 0.18, 0.585);
   shape.bezierCurveTo(0.40, 0.55, 0.47, 0.31, 0.415, 0.075);
   shape.bezierCurveTo(0.35, -0.22, 0.12, -0.52, 0.015, -0.60);
@@ -155,7 +166,20 @@ export function createPetalField(random, count) {
       const vertex = outline.index.getX(index + corner);
       return [outlinePositions.getX(vertex), outlinePositions.getY(vertex)];
     });
-    addTriangle(...triangle, 1);
+    addTriangle(...triangle, 2);
+  }
+  // How far in from the rim each point lies, 1 at the middle: what a blurred edge fades over.
+  const rim = shape.getPoints(16);
+  const edges = [];
+  for (let index = 0; index < positions.length; index += 3) {
+    let near = Infinity;
+    rim.forEach((a, i) => {
+      const b = rim[(i + 1) % rim.length];
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const t = Math.min(1, Math.max(0, ((positions[index] - a.x) * dx + (positions[index + 1] - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      near = Math.min(near, Math.hypot(positions[index] - a.x - dx * t, positions[index + 1] - a.y - dy * t));
+    });
+    edges.push(Math.min(1, near / 0.30));
   }
   outline.dispose();
 
@@ -182,6 +206,7 @@ export function createPetalField(random, count) {
   geometry.setAttribute('position', petalShape.getAttribute('position').clone());
   geometry.setAttribute('normal', petalShape.getAttribute('normal').clone());
   geometry.setAttribute('uv', petalShape.getAttribute('uv').clone());
+  geometry.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 1));
   geometry.instanceCount = count;
   petalShape.dispose();
 
@@ -196,7 +221,7 @@ export function createPetalField(random, count) {
     offsets[index * 3] = (random() - 0.5) * 2.5;
     offsets[index * 3 + 1] = random() * 2.5;
     offsets[index * 3 + 2] = 1.4 + Math.pow(random(), 0.72) * 56;
-    scales[index] = 0.58 + random() * 1.02;
+    scales[index] = 0.50 + random() ** 1.6 * 0.95;
     phases[index] = random() * Math.PI * 2;
     speeds[index] = 0.34 + random() * 0.62;
     spins[index] = (random() - 0.5) * 2.8;
@@ -218,6 +243,7 @@ export function createPetalField(random, count) {
     uniforms: {
       uTime: { value: 0 },
       uAspect: { value: 1 },
+      uOpacity: { value: 1 },
       uTanHalfFov: { value: Math.tan(THREE.MathUtils.degToRad(43 / 2)) },
     },
     transparent: true,

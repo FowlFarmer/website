@@ -3,7 +3,7 @@ import { calligraphyGlyphs, calligraphyViewBox } from '../data/calligraphy.js';
 import { PIECE_DIRECTIONS, petalRadius, tracePiece } from './petalPieces.js';
 import { loadBakedPetals, prepareGlyphPetals, wordFontReady } from './calligraphyPetals.js';
 import { createNavFlight } from './nameNavFlight.js';
-import { setNavFormHandler } from './navFormation.js';
+import { setNavFormHandler, setNavFormation } from './navFormation.js';
 import { onPageScroll, pageScrollY } from './pageScroll.js';
 
 // Canvas bleed around the banner, in viewBox units, so petals can drift past it.
@@ -444,6 +444,7 @@ export default function CalligraphyName() {
       },
     });
     if (navFlight) setNavFormHandler((done) => navFlight.formNow(done));
+    else setNavFormation({ held: false });
     // Load a baked variant before the first hover. Without one, prepare them live when idle,
     // once the words' font is in.
     const idle = window.requestIdleCallback || ((callback) => window.setTimeout(callback, 200));

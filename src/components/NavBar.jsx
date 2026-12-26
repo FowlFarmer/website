@@ -4,19 +4,28 @@ import { pageScrollTo } from "./pageScroll.js";
 import { Link } from "react-router-dom";
 import { HashLink } from 'react-router-hash-link';
 import { useLocation } from "react-router-dom";
-import { useNavFormation } from "./navFormation.js";
+import { setNavFormation, useNavFormation } from "./navFormation.js";
+
+const showsBar = (pathname) => pathname === "/contact" || pathname === "/quests" || pathname.startsWith("/avalon");
 
 export default function Navbar() {
   const { pathname } = useLocation();
   const scrollFade = usePageScrollFade(80);
   const formation = useNavFormation();
-  const alwaysShown = pathname === "/contact" || pathname === "/quests" || pathname.startsWith("/avalon");
+  // Going home, it stays up until the home page's petals take it over and carry it down to the name.
+  const cameFrom = React.useRef(pathname);
+  React.useLayoutEffect(() => {
+    if (cameFrom.current === pathname) return;
+    setNavFormation({ held: pathname === "/self" && showsBar(cameFrom.current) });
+    cameFrom.current = pathname;
+  }, [pathname]);
+  const alwaysShown = showsBar(pathname) || (formation.held && pathname === "/self");
   // The name's petals build the bar, then its items fade in: on the home page, and on the way to
   // the quests while petals launched from home are still landing.
   const formed = formation.managed;
   // Arriving home, the bar takes the home page's shape (bar and items shown only once scrolled
   // past the name) before the page mounts and its petals take over, so the handover is seamless.
-  const home = !formed && pathname === "/self";
+  const home = !formed && !formation.held && pathname === "/self";
   const scrolled = scrollFade.opacity === 1;
   const barState = formed ? formation.bar : scrolled;
   const itemsState = formed ? formation.items : scrolled;

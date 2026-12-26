@@ -2,7 +2,10 @@ import { useSyncExternalStore } from 'react';
 
 // On the home page the name banner builds the menu bar out of petals. It publishes whether the
 // white bar and its items are showing; while nothing manages it, the navbar keeps its own fade.
-let formation = { managed: false, bar: false, items: false };
+// `held`: going home from a page with the bar up, it stays up until the name banner has it (NavBar.jsx),
+// which then breaks it up into the name.
+let formation = { managed: false, bar: false, items: false, held: false };
+export const navHeld = () => formation.held;
 const listeners = new Set();
 
 export function setNavFormation(patch) {

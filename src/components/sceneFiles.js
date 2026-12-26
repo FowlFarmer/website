@@ -1,5 +1,6 @@
 import { reportProgress, setStage } from '../bootLoader.js';
-import { KITSUNE_URLS } from './experience/kitsuneFiles.js';
+import { SEATED_KITSUNE_URLS } from './experience/kitsuneFiles.js';
+import { YOSEMITE_FIGURE_LIGHT_URL, YOSEMITE_GRASS_URL, YOSEMITE_SHELF_URL, yosemiteShelfUrls, yosemiteUrls } from './scene/yosemiteFiles.js';
 
 // The 3D scene's files, downloaded apart from the scene itself: they start with the page (beside
 // the still backdrop), keep going if the page settles for 3D off (SceneBackground.jsx decides, from
@@ -10,38 +11,74 @@ import { KITSUNE_URLS } from './experience/kitsuneFiles.js';
 
 // Each file's size, for the totals until the server says (its Content-Length).
 const EXPECTED_BYTES = {
-  '/images/scene/fuji_hd.jpg': 281284,
-  '/images/scene/fuji-mobile.jpg': 92597,
-  '/models/lawson/lawson-mobile.glb': 1242156,
+  '/models/fuji/terrain.bin': 296520,
+  '/models/fuji/relief.webp': 407144,
+  '/models/fuji/relief-mobile.webp': 151452,
+  '/models/fuji/sky.webp': 158510,
+  '/models/fuji/sky-mobile.webp': 37288,
+  '/models/fuji/dusk-environment.hdr': 131121,
+  '/models/lawson/lawson-dusk.glb': 667168,
+  '/models/lawson/things.glb': 3766552,
+  '/models/lawson/solid.glb': 483588,
+  '/models/lawson/town.webp': 964806,
+  '/models/lawson/town-mobile.webp': 347086,
+  '/models/lawson/rider-light.bin': 123120,
+  '/models/lawson/lot.webp': 87504,
+  '/models/lawson/edge.webp': 222410,
+  '/models/lawson/shade.webp': 51250,
+  '/models/lawson/asphalt-color.webp': 289312,
+  '/models/lawson/asphalt-detail.webp': 254650,
   '/models/cherry-blossom/bicycle-rider-512.glb': 519936,
   '/models/cherry-blossom/bicycle-rider-low.glb': 748268,
   '/models/cherry-blossom/bicycle-rider-mobile.glb': 958588,
-  '/models/lawson/dawn-environment.hdr': 371346,
   '/models/kitsune/keria.glb': 2107476,
   '/models/kitsune/tail.glb': 29504,
-  '/models/kitsune/cliff.glb': 1255212,
-  '/models/kitsune/blossoms/open-blossom.glb': 108316,
-  '/models/kitsune/blossoms/three-blossom-sprig.glb': 332252,
-  '/models/kitsune/blossoms/opening-buds.glb': 58716,
-  '/models/kitsune/blossoms/fallen-petals.glb': 34988,
+  '/models/yosemite/figure-light.bin': 158004,
+  '/models/yosemite/grass.bin': 94752,
+  '/models/yosemite/shelf-facing-mobile.webp': 115512,
+  '/models/yosemite/shelf-facing.webp': 321950,
+  '/models/yosemite/shelf-lit-mobile.webp': 372300,
+  '/models/yosemite/shelf-lit.webp': 2036108,
+  '/models/yosemite/shelf.glb': 356508,
+  '/models/yosemite/sky-mobile.webp': 19764,
+  '/models/yosemite/sky.webp': 115278,
+  '/models/yosemite/terrain-mobile.webp': 345928,
+  '/models/yosemite/terrain.glb': 215436,
+  '/models/yosemite/terrain.webp': 1407908,
 };
 // Their names under the loading screen's percentage while they download.
 const STAGE_NAMES = [
-  [/fuji/, 'backdrop photo'], [/lawson-mobile/, 'store model'], [/bicycle-rider/, 'rider'], [/\.hdr$/, 'lighting'],
-  [/blossoms\//, 'blossoms'], [/tail\.glb/, 'tail'], [/cliff/, 'cliff'], [/kitsune\//, 'kitsune'],
+  [/fuji\/(terrain|relief)/, 'mount fuji'], [/fuji\/sky/, 'sky'], [/\.hdr$/, 'lighting'],
+  [/lawson-dusk/, 'store model'], [/bicycle-rider|rider-light/, 'rider'], [/lawson\/town/, 'town'], [/lawson\//, 'car park'],
+  [/yosemite\//, 'yosemite'], [/tail\.glb/, 'tail'], [/kitsune\//, 'kitsune'],
 ];
 // The downloads' share of the loading screen's percentage (against SCENE_PROGRESS_WEIGHT for the
 // setup after; bootLoader.js).
 export const DOWNLOAD_PROGRESS_WEIGHT = 6.5;
 
-// The files this layout needs: the backdrop photo, the store, rider and lighting, the kitsune.
-export function sceneFileUrls({ mobile, rider = '512' }) {
+// The files this layout needs: the mountain and sky, the store, rider and lighting, the kitsune and
+// his view from Yosemite Point.
+export const worldFileUrls = ({ mobile, rider = '512' }) => ({
+  terrain: '/models/fuji/terrain.bin',
+  relief: mobile ? '/models/fuji/relief-mobile.webp' : '/models/fuji/relief.webp',
+  clouds: mobile ? '/models/fuji/sky-mobile.webp' : '/models/fuji/sky.webp',
+  environment: '/models/fuji/dusk-environment.hdr',
+  store: '/models/lawson/lawson-dusk.glb',
+  solid: '/models/lawson/solid.glb',
+  things: '/models/lawson/things.glb',
+  rider: `/models/cherry-blossom/bicycle-rider-${rider}.glb`,
+  riderLight: '/models/lawson/rider-light.bin',
+  town: mobile ? '/models/lawson/town-mobile.webp' : '/models/lawson/town.webp',
+  lot: '/models/lawson/lot.webp',
+  shade: '/models/lawson/shade.webp',
+  edge: '/models/lawson/edge.webp',
+  asphaltColor: '/models/lawson/asphalt-color.webp',
+  asphaltDetail: '/models/lawson/asphalt-detail.webp',
+});
+export function sceneFileUrls(layout) {
   return [
-    mobile ? '/images/scene/fuji-mobile.jpg' : '/images/scene/fuji_hd.jpg',
-    '/models/lawson/lawson-mobile.glb',
-    `/models/cherry-blossom/bicycle-rider-${rider}.glb`,
-    '/models/lawson/dawn-environment.hdr',
-    ...KITSUNE_URLS,
+    ...Object.values(worldFileUrls(layout)),
+    ...SEATED_KITSUNE_URLS, YOSEMITE_SHELF_URL, YOSEMITE_GRASS_URL, YOSEMITE_FIGURE_LIGHT_URL, ...yosemiteShelfUrls(layout.mobile), ...Object.values(yosemiteUrls(layout.mobile)),
   ];
 }
 

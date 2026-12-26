@@ -204,7 +204,7 @@ The audit used a production build (`vite build` + `vite preview`), because dev m
 
 ## 14. A smaller lighting environment
 
-**Files:** `scripts/assets/downscale-hdr.mjs`, `public/models/lawson/dawn-environment.hdr`
+**Files:** `scripts/assets/downscale-hdr.mjs`, the store's former `dawn-environment.hdr` (now `public/models/fuji/dusk-environment.hdr`, 256x128)
 
 - **Downscaled:** the store's 1024×512 HDR environment (1.44 MB) was halved to 512×256 (363 KB). The script reads Radiance RGBE, averages 2×2 blocks in linear light and re-encodes it run-length compressed.
 - **Checked numerically:** the store was rendered offscreen under both maps and the pixels compared. At the site's 0.18 environment strength, the mean difference is under 0.2/255, with small spots up to 17/255 on the glass reflections.

@@ -14,21 +14,28 @@ import {
 import { closeInspo, openInspo } from './lawsonStage.js';
 import { drawSceneMirrors } from './sceneMirror.jsx';
 import { SCENE_PROGRESS_WEIGHT, releaseLoader, reportProgress, setStage } from '../bootLoader.js';
-import { downloadSceneFiles, sceneFile, sceneFileUrls } from './sceneFiles.js';
+import { downloadSceneFiles, sceneFile, sceneFileUrls, worldFileUrls } from './sceneFiles.js';
 import { onPageScroll, pageScrollY } from './pageScroll.js';
 import {
   SHOW_FRAME_METER, auditOff, createFrameProfiler, markFrame, markLoad, onTuningChange, setTargetFps, tuning,
 } from './frameStats.js';
 import {
-  EMPTY_POSE, DEFAULT_FOG_DENSITY, DEFAULT_BACKDROP_FOG_DENSITY, DEFAULT_SCENE_POSE, OBJECT_LABELS, TAB_LABELS, POSE_STORAGE_KEY, PARALLAX_CAMERA_SWAY, PARALLAX_FOCUS_SWAY, MOBILE_YAW_PERIOD, MOBILE_PHOTO_HEIGHT, MOBILE_PITCH_SPEED, MOBILE_PITCH_SETTLE_MS, DESKTOP_PIXEL_RATIO_CAP, FRAME_SLACK_MS, FRAME_JUDGE_SETTLE_MS, FRAME_JUDGE_FRAMES, FRAME_LATE_SHARE, FRAME_CAP_KEY, SCROLL_SETTLE_MS, FADE_MS, LAYOUT_SETTLE_MS,
+  EMPTY_POSE, DEFAULT_FOG_DENSITY, DEFAULT_BACKDROP_FOG_DENSITY, DEFAULT_SCENE_POSE, OBJECT_LABELS, TAB_LABELS, POSE_STORAGE_KEY, PARALLAX_CAMERA_SWAY, PARALLAX_FOCUS_SWAY, MOBILE_YAW_PERIOD, MOBILE_PITCH_SPEED, MOBILE_PITCH_SETTLE_MS, DESKTOP_PIXEL_RATIO_CAP, FRAME_SLACK_MS, FRAME_JUDGE_SETTLE_MS, FRAME_JUDGE_FRAMES, FRAME_LATE_SHARE, FRAME_CAP_KEY, SCROLL_SETTLE_MS, FADE_MS, LAYOUT_SETTLE_MS,
 } from './scene/sceneConfig.js';
 import { createFadeLayer } from './scene/fadeLayer.js';
+import { createStreakBlur } from './scene/streakBlur.js';
 import { createPetalField, seededRandom } from './scene/petalField.js';
-import { prepareMaterials, scaleAndGround } from './scene/modelPrep.js';
-import { createBackdropCover } from './scene/backdropCover.js';
+import { createDuskSky } from './scene/duskSky.js';
+import { createFujiTerrain } from './scene/fujiTerrain.js';
+import { createLawsonStreet } from './scene/lawsonStreet.js';
+import { REFLECTED_LAYER } from './scene/lotSurface.js';
 import { createSceneEditor } from './scene/sceneEditor.js';
 import { loadKitsuneStage } from './scene/kitsuneLoad.js';
 import { kitsuneViewOf } from './scene/kitsuneView.js';
+import { createJourney } from './scene/journey.js';
+import { createYosemiteBackdrop } from './scene/yosemiteBackdrop.js';
+import { yosemiteUrls } from './scene/yosemiteFiles.js';
+import { createYosemiteFlight } from './scene/yosemiteFlight.js';
 import SceneVectorInput from './scene/SceneVectorInput.jsx';
 
 const SCENE_EDITOR_ENABLED =
@@ -41,6 +48,9 @@ const TailLightTuner = lazy(() => import('./experience/TailLightTuner.jsx'));
 // or crossing the phone/desktop breakpoint) reuses them instead of fetching them again, and a
 // download still going when the first load gave up (SceneBackground.jsx) finishes into it.
 THREE.Cache.enabled = true;
+
+// Yosemite's view while there's no kitsune to share a camera with.
+const STILL_LOOK = { across: 0, up: 0, x: 0, y: 0 };
 
 export default function CherryBlossomScene({ onLowPerformance, onReady }) {
   const captureMode = import.meta.env.DEV && new URLSearchParams(window.location.search).has('sceneCapture');
@@ -108,6 +118,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // The files, downloaded by sceneFiles.js (already going if the page started them: SceneBackground.jsx),
     // each handed to three.js's file cache once in, for its loaders to take from there.
     const riderTextures = (SHOW_FRAME_METER && tuning.riderTextures) || '512';
+    const files = worldFileUrls({ mobile: mobileLayout, rider: riderTextures });
     downloadSceneFiles(sceneFileUrls({ mobile: mobileLayout, rider: riderTextures }));
     const fromDownloads = async (url) => {
       const data = await sceneFile(url);
@@ -128,18 +139,21 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const performanceMonitor = createScenePerformanceMonitor();
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xb9c5ce);
-    scene.fog = new THREE.FogExp2(0x777294, DEFAULT_FOG_DENSITY);
+    scene.fog = new THREE.FogExp2(0x6a4c68, DEFAULT_FOG_DENSITY);
 
     const camera = new THREE.PerspectiveCamera(
       43,
       mount.clientWidth / Math.max(mount.clientHeight, 1),
       0.1,
-      250,
+      9000,
     );
     camera.position.set(0, 2.6, 9.2);
     const baseCameraPosition = new THREE.Vector3(0, 2.6, 9.2);
     const baseCameraTarget = new THREE.Vector3(0, 1.88, -2.8);
     const modelCamera = new THREE.PerspectiveCamera();
+    // The same view as modelCamera's, carried on past its frame to the whole screen: one camera for
+    // the mountain, the sky and the store, so they keep their places together at every window shape.
+    const worldCamera = new THREE.PerspectiveCamera();
     let referenceAspect = 1.6;
     let modelBounds = { storeMinX: -1, storeMaxX: 1 };
     const parallaxFocalPoint = new THREE.Vector3();
@@ -190,31 +204,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     transformHelper.visible = false;
     scene.add(transformHelper);
 
-    // Lavender skylight and a low peach-pink key match the sunset photograph.
-    const hemisphere = new THREE.HemisphereLight(0xa4aee8, 0x44394e, 0.48);
-    scene.add(hemisphere);
-    const sun = new THREE.DirectionalLight(0xffa9b5, 1.1);
-    sun.position.set(14, 12, 6);
-    sun.target.position.set(-1, 8, 0);
-    scene.add(sun.target);
-    scene.add(sun);
-    const roseFill = new THREE.DirectionalLight(0x8c9ee9, 0.22);
-    roseFill.position.set(-10, 15, 4);
-    scene.add(roseFill);
-    [hemisphere, sun, roseFill].forEach((light) => light.layers.enable(1));
-
-    const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(26, 64),
-      new THREE.MeshStandardMaterial({
-        color: 0x384039,
-        roughness: 0.88,
-        metalness: 0.02,
-      }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.035;
-    scene.add(ground);
-
     // Half the petals they once were: tuned by eye against their GPU cost (the frame meter's audit).
     const petalField = createPetalField(random, lowPower ? 80 : 205);
     petalField.layers.set(2);
@@ -247,16 +236,9 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       rider: null,
     };
     const backdropFogUniform = { value: DEFAULT_BACKDROP_FOG_DENSITY };
-    const backdropFogColorUniform = { value: scene.fog.color };
-    let backdropPlane = null;
-    // Keeping the photo behind everything covering the screen (scene/backdropCover.js).
-    const backdropCover = createBackdropCover({
-      camera, baseCameraPosition, baseCameraTarget, ground, mobile: mobileLayout,
-      getBackdrop: () => editableObjects.backdrop,
-      getPlane: () => backdropPlane,
-    });
-    const updateBackdropCover = backdropCover.update;
-    const frameMobileBackdrop = backdropCover.frameMobile;
+    let duskSky = null;
+    let fuji = null;
+    let street = null;
 
     // The scene editor (dev and preview): poses read, applied, saved; the transform handles
     // (scene/sceneEditor.js).
@@ -289,11 +271,11 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let environmentTarget;
     const loadEnvironment = () => new Promise((resolve) => {
       const pmrem = new THREE.PMREMGenerator(renderer);
-      fromDownloads('/models/lawson/dawn-environment.hdr').then(() => new HDRLoader().load('/models/lawson/dawn-environment.hdr', (hdr) => {
+      fromDownloads(files.environment).then(() => new HDRLoader().load(files.environment, (hdr) => {
         if (!disposed) {
           environmentTarget = pmrem.fromEquirectangular(hdr);
           scene.environment = environmentTarget.texture;
-          scene.environmentIntensity = 0.18;
+          scene.environmentIntensity = 0.9;
         }
         hdr.dispose();
         pmrem.dispose();
@@ -313,14 +295,14 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // The rider with 512px textures everywhere: he's drawn under ~300px tall even on a big screen,
     // and the 2048px ones took ~64 MB of GPU memory (the 2048 and 1024px versions stay, to compare
     // in the frame meter's render settings).
-    const loadModelAssets = () => Promise.all(['/models/lawson/lawson-mobile.glb', `/models/cherry-blossom/bicycle-rider-${riderTextures}.glb`]
+    const loadModelAssets = () => Promise.all([files.store, files.rider, files.solid, files.things]
       .map((url) => fromDownloads(url).then(() => loader.loadAsync(url))));
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
-    // The scene's saved framing: the default, then any pose saved from the editor.
+    // The scene's saved framing: the default, then, only where there's an editor, any pose saved from it.
     const applySavedPose = () => {
       editor.applyInitialPose(DEFAULT_SCENE_POSE);
-      const savedPose = window.localStorage.getItem(POSE_STORAGE_KEY);
-      if (savedPose && !captureMode) {
+      const savedPose = SCENE_EDITOR_ENABLED && !captureMode && window.localStorage.getItem(POSE_STORAGE_KEY);
+      if (savedPose) {
         try {
           applyFullPose(JSON.parse(savedPose));
         } catch {
@@ -352,150 +334,63 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       compileCamera.layers.set(1);
       return compiled(renderer.compileAsync(modelGroup, compileCamera, scene), 'Store shaders');
     };
-    // The store and the rider, with the store's lights.
-    const setupModels = ([storeAsset, riderAsset]) => {
-      // Normalize to the previous asset's local width so existing saved poses
-      // keep their scale and framing. The detailed model includes its own sign.
-      const building = storeAsset.scene;
-      const bounds = new THREE.Box3().setFromObject(building);
-      const size = bounds.getSize(new THREE.Vector3());
-      const center = bounds.getCenter(new THREE.Vector3());
-      const scale = 0.98618 / size.x;
-      building.scale.setScalar(scale);
-      building.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
-      const store = new THREE.Group();
-      store.add(building);
-      prepareMaterials(store, lowPower ? 2 : Math.min(maxAnisotropy, 4));
-      store.traverse((object) => {
-        if (!object.isMesh) return;
-        const material = object.material;
-        // Printed surfaces should pick up scene lighting rather than glow.
-        if (/Printed Japanese|Small product labels|Photo reference|Interior ivory|Refrigerator/.test(material.name)) {
-          material.emissiveIntensity = 0.3;
-        }
-        if (material.name === 'Lightbox opal white') {
-          material.emissive.setRGB(0.58, 0.48, 0.52);
-        }
-        if (material.name === 'Fluorescent diffusers') {
-          material.emissive.setRGB(1, 0.88, 0.84);
-        }
-        // Physical transmission re-renders the whole store into a texture
-        // every frame and halved the frame rate. Alpha-blended glass with
-        // the same environment reflections reads the same at this scale.
-        if (material.transmission > 0) {
-          const frosted = material.name === 'Frosted lower panels';
-          material.transmission = 0;
-          material.roughness = frosted ? 0.52 : 0.045;
-          material.envMapIntensity = 0.7;
-          material.transparent = true;
-          material.opacity = frosted ? 0.78 : 0.24;
-        }
-        if (material.transparent) {
-          material.depthWrite = false;
-          object.renderOrder = 1;
-        }
+    // The store, its street and the rider (scene/lawsonStreet.js).
+    const setupModels = ([storeAsset, riderAsset, solidAsset, thingsAsset], maps, riderLight) => {
+      street = createLawsonStreet({
+        renderer, storeAsset, solidAsset, thingsAsset, riderAsset, riderLight, maps,
+        anisotropy: lowPower ? 4 : Math.min(maxAnisotropy, 8),
+        reflections: true,
       });
-      modelGroup.add(store);
-      editableObjects.store = store;
-      // Lights follow the building's editable pose. Convert their positions
-      // from source metres into the normalized store's local coordinates.
-      const lightScale = scale * DEFAULT_SCENE_POSE.store.scale[0];
-      for (const x of [-4.5, 4.5]) {
-        for (const z of [2, -2.8]) {
-          const light = new THREE.PointLight(0xffe6df, 16 * lightScale ** 2, 12 * lightScale, 2);
-          light.position.set((x - center.x) * scale, (3.1 - bounds.min.y) * scale, (z - center.z) * scale);
-          store.add(light);
-        }
-      }
-
-      const rider = riderAsset.scene;
-      scaleAndGround(rider, 3.25);
-      rider.position.set(2.85, -0.015, 1.45);
-      rider.rotation.y = -Math.PI / 2 + 0.12;
-      prepareMaterials(rider, maxAnisotropy);
-      modelGroup.add(rider);
-      editableObjects.rider = rider;
-      modelGroup.traverse((object) => object.layers.set(1));
+      modelGroup.add(street.store, street.rider);
+      editableObjects.store = street.store;
+      editableObjects.rider = street.rider;
+      modelGroup.traverse((object) => {
+        const reflected = object.layers.isEnabled(REFLECTED_LAYER);
+        object.layers.set(1);
+        if (reflected) object.layers.enable(REFLECTED_LAYER);
+      });
+    };
+    // The sky and Mount Fuji, behind everything on every page.
+    const setupWorld = (buffer, relief, clouds) => {
+      duskSky = createDuskSky(clouds, { small: lowPower });
+      fuji = createFujiTerrain({ buffer, relief, hazeUniform: backdropFogUniform, random: seededRandom(), lowPower, low: duskSky.low });
+      scene.add(duskSky.mesh, fuji.group);
+      editableObjects.backdrop = fuji.group;
     };
     const textureLoader = new THREE.TextureLoader();
     // The kitsune downloads alongside (it's set up as it arrives: loadKitsune, below).
-    Promise.resolve().then(() => { if (!disposed) loadKitsune(); });
+    Promise.resolve().then(() => { if (!disposed) { loadKitsune(); loadYosemite(); } });
+    const loadTexture = (url) => fromDownloads(url).then(() => textureLoader.loadAsync(url));
     Promise.all([
-      ((url) => fromDownloads(url).then(() => textureLoader.loadAsync(url)))(mobileLayout ? '/images/scene/fuji-mobile.jpg' : '/images/scene/fuji_hd.jpg'),
+      Promise.all([sceneFile(files.terrain), loadTexture(files.relief), loadTexture(files.clouds)]),
+      Promise.all([files.lot, files.asphaltColor, files.asphaltDetail, files.town, files.shade, files.edge].map(loadTexture)),
+      sceneFile(files.riderLight),
       loadModelAssets(),
       environmentLoaded,
     ])
-      .then(async ([backdropTexture, models]) => {
+      .then(async ([world, [lot, color, detail, town, shade, edge], riderLight, models]) => {
         if (disposed) {
-          backdropTexture.dispose();
-          models?.forEach(disposeAsset);
+          [world[1], world[2], lot, color, detail, town, shade, edge].forEach((texture) => texture.dispose());
+          models.forEach(disposeAsset);
           return;
         }
-        backdropTexture.colorSpace = THREE.SRGBColorSpace;
-        backdropTexture.anisotropy = Math.min(maxAnisotropy, 8);
-        if (mobileLayout) backdropTexture.repeat.y = MOBILE_PHOTO_HEIGHT;
-        const backdropAspect = backdropTexture.image.width / (backdropTexture.image.height * (mobileLayout ? MOBILE_PHOTO_HEIGHT : 1));
-        const backdropHeight = 16;
-        const backdropMaterial = new THREE.MeshBasicMaterial({
-          map: backdropTexture,
-          fog: false,
-          toneMapped: false,
-        });
-        backdropMaterial.onBeforeCompile = (shader) => {
-          shader.uniforms.uBackdropFogDensity = backdropFogUniform;
-          shader.uniforms.uBackdropFogColor = backdropFogColorUniform;
-          shader.vertexShader = `varying float vBackdropFogDepth;\n${shader.vertexShader}`
-            .replace(
-              '#include <project_vertex>',
-              '#include <project_vertex>\nvBackdropFogDepth = -mvPosition.z;',
-            );
-          shader.fragmentShader = `
-            uniform float uBackdropFogDensity;
-            uniform vec3 uBackdropFogColor;
-            varying float vBackdropFogDepth;
-          ${shader.fragmentShader}`.replace(
-            '#include <fog_fragment>',
-            `
-              float backdropFogFactor = 1.0 - exp(
-                -uBackdropFogDensity * uBackdropFogDensity
-                * vBackdropFogDepth * vBackdropFogDepth
-              );
-              gl_FragColor.rgb = mix(
-                gl_FragColor.rgb,
-                uBackdropFogColor,
-                clamp(backdropFogFactor, 0.0, 1.0)
-              );
-            `,
-          );
-        };
-        backdropMaterial.customProgramCacheKey = () => 'image-backdrop-fog-v1';
-        backdropPlane = new THREE.Mesh(
-          new THREE.PlaneGeometry(backdropHeight * backdropAspect, backdropHeight),
-          backdropMaterial,
-        );
-        backdropPlane.geometry.computeBoundingBox();
-        const backdrop = new THREE.Group();
-        backdrop.add(backdropPlane);
-        backdrop.position.set(0, 10, -13.5);
-        backdrop.renderOrder = -10;
-        scene.add(backdrop);
-        editableObjects.backdrop = backdrop;
-
-        if (models) setupModels(models);
+        setupWorld(...world);
+        setupModels(models, { lot, color, detail, town, shade, edge }, riderLight);
 
         applySavedPose();
         editor.reattach();
         measureStoreWidth();
-        if (mobileLayout) frameMobileBackdrop();
-        if (models) {
-          markLoad('store & rider: downloaded');
-          setStage('store shaders');
-          await compileModels();
-          if (disposed) return;
-          markLoad('store & rider: compiled');
-          progress('store setup', 1);
-          modelsReady = true;
-        }
+        markLoad('store & rider: downloaded');
+        setStage('store shaders');
+        fuji.group.updateWorldMatrix(true, false);
+        fuji.place(new THREE.Vector3(...DEFAULT_SCENE_POSE.camera.position));
+        // The clouds take a while on a slow machine: the page opens without them if it must.
+        const clouds = duskSky.prepare(renderer, () => disposed);
+        await Promise.all([compileModels(), Promise.race([clouds, new Promise((resolve) => { window.setTimeout(resolve, 1200); })])]);
+        if (disposed) return;
+        markLoad('store & rider: compiled');
+        progress('store setup', 1);
+        modelsReady = true;
 
         mount.dataset.sceneLoaded = 'true';
         markLoad('3D: scene up');
@@ -512,7 +407,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // drawn on screen (CSS pixels, from the bottom left), or null when they weren't.
     let modelBox = null;
     let modelsDrawn = null;
-    let modelFade = null;
     const modelRay = new THREE.Raycaster();
     const modelRayLocal = new THREE.Ray();
     const lawsonHit = (event) => {
@@ -554,21 +448,61 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       onReady: () => { kitsuneReady = true; },
       onFailed: () => { kitsuneFailed = true; },
     });
-    // The fades, 0 to 1: the store and rider, and the kitsune. One fades out before the other fades
-    // in. They start where the page wants them, once the scene is up.
+    // The quests page's own backdrop, the view from Yosemite Point (scene/yosemiteBackdrop.js): it
+    // fades in over the photo as the store fades out. Without it, the photo stays.
+    let yosemite = null;
+    let yosemiteFade = null;
+    let streakBlur = null;
+    let yosemiteSettled = false;
+    let yosemiteGlow = 0;
+    // The camera backs away from him as the page scrolls (scene/yosemiteFlight.js).
+    const canFly = !mobileLayout && !reduceMotion;
+    let flight = null;
+    let yosemiteStyled = 0; // how much of it the page's own tint knows of (.blossom-atmosphere)
+    const loadYosemite = async () => {
+      const urls = yosemiteUrls(mobileLayout);
+      try {
+        const textures = new THREE.TextureLoader();
+        const [terrain, light, sunset] = await Promise.all([
+          fromDownloads(urls.terrain).then(() => loader.loadAsync(urls.terrain)),
+          fromDownloads(urls.light).then(() => textures.loadAsync(urls.light)),
+          fromDownloads(urls.sunset).then(() => textures.loadAsync(urls.sunset)),
+        ]);
+        const built = createYosemiteBackdrop({ terrain, light, sunset, anisotropy: maxAnisotropy, mobile: mobileLayout });
+        if (disposed) {
+          built.dispose();
+          return;
+        }
+        built.setAspect(viewportWidth / viewportHeight);
+        await compiled(renderer.compileAsync(built.scene, built.camera), 'Yosemite shaders');
+        await built.prepare(renderer, () => disposed);
+        if (disposed) {
+          built.dispose();
+          return;
+        }
+        built.textures.forEach((texture) => renderer.initTexture(texture));
+        yosemite = built;
+        if (SHOW_FRAME_METER) yosemite.setClouds(tuning.cloudCount, tuning.cloudShape, tuning.cloudDensity);
+        if (import.meta.env.DEV && window.__cherryScene) window.__cherryScene.yosemite = yosemite;
+      } catch (error) {
+        if (!disposed) console.error('Unable to load the Yosemite backdrop.', error);
+      } finally {
+        yosemiteSettled = true;
+      }
+    };
+    // From one place to the other (scene/journey.js). It starts where the page wants it, once the scene is up.
+    const journey = createJourney();
+    const yosemiteAlpha = () => (yosemite ? journey.view.away : 0);
     let modelsAlpha = 1;
     let kitsuneAlpha = 0;
     let fadesStarted = false;
-    const approach = (value, target, step) => (value < target ? Math.min(target, value + step) : Math.max(target, value - step));
     const updateFades = (seconds) => {
       const wantKitsune = experienceStage.show === 'kitsune' && experienceStage.supported;
-      if (!fadesStarted) {
-        fadesStarted = true;
-        modelsAlpha = wantKitsune ? 0 : 1;
-      }
-      const step = (seconds * 1000) / FADE_MS;
-      modelsAlpha = approach(modelsAlpha, wantKitsune || kitsuneAlpha > 0 || !modelsReady ? 0 : 1, step);
-      kitsuneAlpha = approach(kitsuneAlpha, wantKitsune && kitsuneReady && modelsAlpha === 0 ? 1 : 0, step);
+      const stopped = import.meta.env.DEV ? window.__cherryScene?.along : undefined; // held partway, for tests
+      const go = stopped !== undefined ? journey.set(stopped) : !fadesStarted ? journey.set(wantKitsune ? 1 : 0) : journey.step(seconds, wantKitsune, yosemiteSettled && (kitsuneReady || kitsuneFailed), reduceMotion);
+      fadesStarted = true;
+      modelsAlpha = modelsReady ? go.home : 0;
+      kitsuneAlpha = kitsuneReady ? go.guest : 0;
       setKitsuneShown(kitsuneAlpha > 0);
     };
     // Once everything is loaded, a few frames drawn behind the loading screen in every state the
@@ -580,18 +514,21 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const warmUp = () => {
       if (warmFrame >= 4) return;
       if (warmFrame < 0) {
-        if (!modelsReady || !(kitsuneReady || kitsuneFailed) || mount.dataset.sceneLoaded !== 'true') return;
+        if (!modelsReady || !(kitsuneReady || kitsuneFailed) || !yosemiteSettled || mount.dataset.sceneLoaded !== 'true') return;
         warmFrame = 0;
       }
       warmFrame += 1;
       const wantKitsune = experienceStage.show === 'kitsune' && kitsuneReady;
       if (warmFrame === 1) {
+        journey.set(0);
         modelsAlpha = 1;
         kitsuneAlpha = kitsuneReady ? 1 : 0;
       } else if (warmFrame === 2) {
-        modelsAlpha = 0.5;
+        journey.set(0.5);
+        modelsAlpha = 1;
         kitsuneAlpha = kitsuneReady ? 0.5 : 0;
       } else {
+        journey.set(wantKitsune ? 1 : 0);
         modelsAlpha = wantKitsune ? 0 : 1;
         kitsuneAlpha = wantKitsune ? 1 : 0;
       }
@@ -608,7 +545,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const kitsuneShown = () => kitsune && kitsuneAlpha > 0;
     // Where his view sits (scene/kitsuneView.js).
     const kitsuneView = (width, height) => kitsuneViewOf({
-      width, height, mobile: mobileLayout, viewportHeight, safeViewportHeight, scale: experienceStage.scale,
+      width, height, mobile: mobileLayout, viewportHeight, safeViewportHeight, scale: flight ? 1 : experienceStage.scale,
     });
     // The kitsune's view at full size, which his camera and glow are sized to.
     const kitsuneFrame = () => {
@@ -713,7 +650,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     mount.appendChild(safeViewport);
     const measureStoreWidth = () => {
       if (!editableObjects.store) return;
-      modelGroup.rotation.y = 0;
       modelGroup.updateMatrixWorld(true);
       modelCamera.copy(camera);
       modelCamera.position.copy(baseCameraPosition);
@@ -724,29 +660,26 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       // Only the store's horizontal span in the authored frame matters: the
       // frame itself is what gets pinned, so its crop is preserved as-is.
       const projectedStore = new THREE.Box2();
-      editableObjects.store.traverse((object) => {
-        if (!object.isMesh) return;
-        if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
-        const bounds = object.geometry.boundingBox;
-        for (const x of [bounds.min.x, bounds.max.x]) {
-          for (const y of [bounds.min.y, bounds.max.y]) {
-            for (const z of [bounds.min.z, bounds.max.z]) {
-              const point = new THREE.Vector3(x, y, z).applyMatrix4(object.matrixWorld).project(modelCamera);
-              projectedStore.expandByPoint(new THREE.Vector2(point.x, point.y));
-            }
+      const { min, max } = street.shopBounds;
+      for (const x of [min.x, max.x]) {
+        for (const y of [min.y, max.y]) {
+          for (const z of [min.z, max.z]) {
+            const point = new THREE.Vector3(x, y, z).applyMatrix4(street.store.matrixWorld).project(modelCamera);
+            projectedStore.expandByPoint(new THREE.Vector2(point.x, point.y));
           }
         }
-      });
+      }
       modelBounds = { storeMinX: projectedStore.min.x, storeMaxX: projectedStore.max.x };
       // One box around the store and the rider in front of it, in the model group's frame as posed,
       // for clicks on them.
       const toModels = modelGroup.matrixWorld.clone().invert();
       const box = new THREE.Box3();
-      [editableObjects.store, editableObjects.rider].filter(Boolean).forEach((object) => object.traverse((mesh) => {
+      box.union(street.shopBounds.clone().applyMatrix4(toModels.clone().multiply(street.store.matrixWorld)));
+      street.rider.traverse((mesh) => {
         if (!mesh.isMesh) return;
         if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         box.union(mesh.geometry.boundingBox.clone().applyMatrix4(toModels.clone().multiply(mesh.matrixWorld)));
-      }));
+      });
       modelBox = box.isEmpty() ? null : box;
     };
     let viewportWidth = mount.clientWidth;
@@ -754,6 +687,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let safeViewportHeight = safeViewport.clientHeight || viewportHeight;
     let modelBottomInset = 0;
     const modelView = { x: 0, y: 0, width: 0, height: 0, scale: 1, storeWidth: 0 };
+    const fullView = { x: 0, y: 0, width: 0, height: 0 };
     let modelViewSignature = '';
     const visualViewport = window.visualViewport;
     const updateModelAnchor = () => {
@@ -781,6 +715,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       updateModelAnchor();
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      yosemite?.setAspect(camera.aspect);
       petalField.material.uniforms.uAspect.value = camera.aspect;
       petalField.material.uniforms.uTanHalfFov.value = Math.tan(
         THREE.MathUtils.degToRad(camera.fov / 2),
@@ -791,8 +726,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       if (mobileLayout) kitsune?.setPhoneView(frame.width / frame.height);
       else kitsune?.setAspect(frame.width / frame.height);
       kitsuneGlow?.setSize(frame.width, frame.height, tuning.glowScale);
-      if (mobileLayout) frameMobileBackdrop();
-      updateBackdropCover();
     };
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
@@ -838,7 +771,14 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     setTargetFps(capFor() || null);
     // The preview's render settings, live (antialiasing waits for a reload).
     const petalCount = petalField.geometry.instanceCount;
+    const cloudsAsTuned = () => yosemite?.setClouds(tuning.cloudCount, tuning.cloudShape, tuning.cloudDensity);
+    let tuned = '';
     const applyTuning = () => {
+      cloudsAsTuned();
+      // (The clouds' sliders shouldn't make every buffer anew.)
+      const { cloudCount, cloudShape, cloudDensity, ...rest } = tuning;
+      if (tuned === JSON.stringify(rest)) return;
+      tuned = JSON.stringify(rest);
       renderer.setPixelRatio(pixelRatio());
       renderer.setSize(viewportWidth, viewportHeight);
       const frame = kitsuneFrame();
@@ -846,12 +786,47 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       petalField.geometry.instanceCount = Math.round(petalCount * tuning.petals);
       frameInterval = capFor() ? 1000 / capFor() : 0;
       setTargetFps(capFor() || null);
-      if (mobileLayout) frameMobileBackdrop();
-      updateBackdropCover();
     };
     if (SHOW_FRAME_METER) applyTuning();
     const stopTuning = onTuningChange(applyTuning);
     const profiler = createFrameProfiler(renderer.getContext());
+    // Where the camera is at a moment: swaying by itself (on phones) or with the pointer, and breathing.
+    const placeCamera = (seconds) => {
+      const x = mobileLayout ? (reduceMotion ? 0 : Math.sin((seconds * Math.PI * 2) / MOBILE_YAW_PERIOD)) : pointer.x;
+      const y = mobileLayout ? scrollPitch : pointer.y;
+      camera.position.set(
+        baseCameraPosition.x + x * PARALLAX_CAMERA_SWAY.x,
+        baseCameraPosition.y - y * PARALLAX_CAMERA_SWAY.y + Math.sin(seconds * 0.18) * PARALLAX_CAMERA_SWAY.bob,
+        baseCameraPosition.z,
+      );
+      // Translate, then counter-rotate around the scene's saved focal point: depth without losing the subject.
+      parallaxFocalPoint.set(
+        baseCameraTarget.x - x * PARALLAX_FOCUS_SWAY.x,
+        baseCameraTarget.y + y * PARALLAX_FOCUS_SWAY.y,
+        baseCameraTarget.z,
+      );
+      camera.lookAt(parallaxFocalPoint);
+    };
+    // The same view as modelCamera's over the whole screen, and `margin` CSS pixels past it all round.
+    const aimWorld = (view, near, far, margin = 0) => {
+      worldCamera.copy(camera);
+      worldCamera.near = near;
+      worldCamera.far = far;
+      worldCamera.setViewOffset(
+        view.width, view.height,
+        -view.x - margin, -(viewportHeight - view.y - view.height) - margin,
+        viewportWidth + margin * 2, viewportHeight + margin * 2,
+      );
+      worldCamera.position.y += journey.view.lift;
+      worldCamera.rotateX(journey.view.rise);
+      worldCamera.updateMatrixWorld();
+    };
+    // The mountain and the sky.
+    const drawWorld = (seconds) => {
+      fuji?.setTime(seconds);
+      worldCamera.layers.set(0);
+      renderer.render(scene, worldCamera);
+    };
     const animate = (now = performance.now()) => {
       animationFrame = window.requestAnimationFrame(animate);
       // A frame arriving a hair early (the display's timing wobbles) still counts: without the
@@ -873,66 +848,38 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         if (performanceMonitor.sample(now)) lowPerformanceRef.current?.();
       } else performanceMonitor.reset();
       const elapsed = (performance.now() - startTime) / 1000;
-      const motionTime = reduceMotion ? 0.5 : elapsed;
-      pointer.lerp(targetPointer, 0.035);
+      const held = import.meta.env.DEV ? window.__cherryScene?.held : null; // a clock stopped, for tests
+      const motionTime = reduceMotion ? 0.5 : held ?? elapsed;
+      if (held == null) pointer.lerp(targetPointer, 0.035);
       if (captureMode) pointer.set(0, 0);
       const windDt = (now - lastWindFrameAt) / 1000;
       if (mount.dataset.sceneLoaded === 'true') updateFades(Math.min(windDt, 0.05));
       warmUp();
       lastWindFrameAt = now;
-      if (!reduceMotion) {
+      if (!reduceMotion && held == null) {
         if (petalWind.step(windDt, motionTime, camera.aspect)) {
           petalField.geometry.attributes.aWindMotion.needsUpdate = true;
         }
       }
       if (editor.editing()) {
         orbitControls.update();
-        modelGroup.rotation.y = 0;
-      } else if (mobileLayout) {
-        const yaw = reduceMotion ? 0 : Math.sin((motionTime * Math.PI * 2) / MOBILE_YAW_PERIOD);
-        if (reduceMotion) {
-          targetScrollPitch = 0;
-          scrollPitch = 0;
-        } else {
-          if (now - lastScrollAt > MOBILE_PITCH_SETTLE_MS) targetScrollPitch = 0;
-          scrollPitch += (targetScrollPitch - scrollPitch) * (targetScrollPitch === 0 ? 0.06 : 0.18);
-        }
-        camera.position.set(
-          baseCameraPosition.x + yaw * PARALLAX_CAMERA_SWAY.x,
-          baseCameraPosition.y - scrollPitch * PARALLAX_CAMERA_SWAY.y
-            + Math.sin(motionTime * 0.18) * PARALLAX_CAMERA_SWAY.bob,
-          baseCameraPosition.z,
-        );
-        parallaxFocalPoint.set(
-          baseCameraTarget.x - yaw * PARALLAX_FOCUS_SWAY.x,
-          baseCameraTarget.y + scrollPitch * PARALLAX_FOCUS_SWAY.y,
-          baseCameraTarget.z,
-        );
-        camera.lookAt(parallaxFocalPoint);
-        modelGroup.rotation.y = yaw * 0.009;
       } else {
-        camera.position.set(
-          baseCameraPosition.x + pointer.x * PARALLAX_CAMERA_SWAY.x,
-          baseCameraPosition.y - pointer.y * PARALLAX_CAMERA_SWAY.y
-            + Math.sin(motionTime * 0.18) * PARALLAX_CAMERA_SWAY.bob,
-          baseCameraPosition.z,
-        );
-        // Translate with the pointer, then counter-rotate around the scene's
-        // saved focal point. This produces depth without losing the subject.
-        parallaxFocalPoint.set(
-          baseCameraTarget.x - pointer.x * PARALLAX_FOCUS_SWAY.x,
-          baseCameraTarget.y + pointer.y * PARALLAX_FOCUS_SWAY.y,
-          baseCameraTarget.z,
-        );
-        camera.lookAt(parallaxFocalPoint);
-        modelGroup.rotation.y = pointer.x * 0.009;
+        if (mobileLayout) {
+          if (reduceMotion) {
+            targetScrollPitch = 0;
+            scrollPitch = 0;
+          } else {
+            if (now - lastScrollAt > MOBILE_PITCH_SETTLE_MS) targetScrollPitch = 0;
+            scrollPitch += (targetScrollPitch - scrollPitch) * (targetScrollPitch === 0 ? 0.06 : 0.18);
+          }
+        }
+        placeCamera(motionTime);
       }
-      petalField.material.uniforms.uTime.value = motionTime;
+      petalField.material.uniforms.uTime.value = motionTime + journey.view.blown;
       petalField.material.uniforms.uAspect.value = camera.aspect;
       petalField.material.uniforms.uTanHalfFov.value = Math.tan(
         THREE.MathUtils.degToRad(camera.fov / 2),
       );
-      updateBackdropCover();
       profiler.end('update');
       renderer.setViewport(0, 0, viewportWidth, viewportHeight);
       renderer.autoClear = true;
@@ -940,18 +887,53 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         camera.layers.enableAll();
         renderer.render(scene, camera);
       } else {
-        // Background and petals fill the screen. The models render with the
-        // authored camera and aspect into a viewport whose bottom-right corner
-        // is pinned to the screen's bottom-right corner, so the editor's
-        // framing and crop are reproduced exactly and only scale down.
-        camera.layers.set(0);
-        profiler.begin('sky');
-        renderer.render(scene, camera);
-        profiler.end('sky');
-        const background = scene.background;
-        scene.background = null;
-        renderer.autoClear = false;
-        renderer.clearDepth();
+        const yosemiteShown = yosemiteAlpha();
+        if (yosemiteShown !== yosemiteStyled) {
+          yosemiteStyled = yosemiteShown;
+          document.documentElement.style.setProperty('--yosemite-shown', yosemiteShown.toFixed(3));
+        }
+        if (yosemiteShown > 0) {
+          // The alpenglow deepens over the first seconds on the page.
+          if (kitsuneAlpha > 0) yosemiteGlow = Math.min(1, yosemiteGlow + Math.min(windDt, 0.05) / 7);
+          // The camera on the ledge turns, and the mountains with it. The phone's slow yaw stands in
+          // for the pointer.
+          const swayX = mobileLayout ? (reduceMotion ? 0 : Math.sin((motionTime * Math.PI * 2) / MOBILE_YAW_PERIOD)) : reduceMotion ? 0 : pointer.x;
+          let look = STILL_LOOK;
+          let lens = 1;
+          if (kitsune) {
+            if (mobileLayout || reduceMotion) kitsune.setSway(swayX, mobileLayout ? -scrollPitch : 0);
+            look = kitsune.turnCamera(Math.min(windDt, 0.05));
+            lens = (kitsune.camera.projectionMatrix.elements[5] * kitsuneFrame().height) / (yosemite.camera.projectionMatrix.elements[5] * viewportHeight);
+          }
+          if (canFly && kitsune && !flight) {
+            flight = createYosemiteFlight({ kitsune, yosemite });
+            // The page leaves room for it (App.css).
+            document.documentElement.dataset.yosemiteFlight = '';
+            if (import.meta.env.DEV) window.__flight = flight;
+          }
+          if (flight) {
+            kitsune.setAspect(viewportWidth / viewportHeight);
+            yosemite.setAspect(viewportWidth / viewportHeight);
+          }
+          yosemite.update(renderer, look, lens, motionTime, reduceMotion ? 1 : yosemiteGlow);
+          // No higher than its sky was photographed: hardly at all through a phone's lens, which sees further up.
+          yosemite.camera.rotateX(Math.min(journey.view.drop, journey.view.drop / 0.23 * THREE.MathUtils.degToRad(Math.max(0, 24.1 - yosemite.camera.fov / 2))));
+          yosemite.camera.updateMatrixWorld();
+          if (flight) {
+            const screens = pageScrollY() / viewportHeight;
+            const left = document.querySelector('.page-scroller');
+            const most = ((left?.scrollHeight ?? 0) - viewportHeight) / viewportHeight;
+            const end = flight.end.at;
+            flight.update(screens, Math.min(Math.max((screens - end) / Math.max(most - end, 1), 0), 1), look, Math.min(windDt, 0.05));
+          }
+        } else {
+          yosemiteGlow = 0;
+          flight?.reset();
+        }
+        // The store is framed with the authored camera and aspect in a viewport whose bottom-right
+        // corner is pinned to the screen's, so the editor's framing and crop are reproduced exactly
+        // and only scale down. That view, extended past its frame to the whole screen, draws the
+        // mountain and sky, then (the depth cleared: they're kilometres off) the store's street.
         const inset = mobileLayout ? Math.max(0, viewportHeight - safeViewportHeight) : 0;
         const view = sceneViewport(
           viewportWidth,
@@ -963,34 +945,67 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           mobileLayout ? 0.9 : 0.6,
           modelView,
         );
+        // Up a little from the authored crop, for the kerb and the wet road before it.
+        view.y += view.height * 0.04;
         modelCamera.copy(camera);
         modelCamera.aspect = referenceAspect;
-        modelCamera.layers.set(1);
         modelCamera.updateProjectionMatrix();
+        // Not once the view's lifted clear of it.
+        const drawHome = yosemiteShown < 1;
+        const drawStreet = modelsReady && drawHome && journey.view.rise < 0.52 && !auditOff('store');
         // The store and rider, faded out while the kitsune shows. Clickable while mostly there.
-        modelsDrawn = modelsReady && modelsAlpha > 0.5 ? view : null;
-        profiler.begin('store & rider');
-        if (!modelsReady || auditOff('store')) {
-          // Still compiling (or not loaded): nothing to draw yet.
-        } else if (modelsAlpha >= 1) {
-          renderer.setViewport(view.x, view.y, view.width, view.height);
-          renderer.render(scene, modelCamera);
-        } else if (modelsAlpha > 0) {
-          modelFade ??= createFadeLayer(renderer);
-          modelFade.render(scene, modelCamera, view, modelsAlpha);
+        modelsDrawn = modelsReady && modelsAlpha > 0.5 && !journey.view.moving ? view : null;
+        const background = scene.background;
+        if (drawHome) duskSky?.update(renderer, motionTime);
+        street?.setTime(motionTime);
+        if (drawStreet) {
+          profiler.begin('reflections');
+          aimWorld(view, 2, 160);
+          scene.background = null;
+          street.drawReflection(scene, worldCamera, viewportWidth, viewportHeight, renderer.getPixelRatio() * (lowPower ? 0.35 : 0.4));
+          scene.background = background;
+          profiler.end('reflections');
         }
+        aimWorld(view, 20, 9000);
+        profiler.begin('sky');
+        if (drawHome) {
+          // No lower than where the street's own ground begins: all under that is painted over.
+          const covered = drawStreet ? street.horizon(worldCamera, viewportHeight) : 0;
+          renderer.setScissorTest(covered > 0);
+          if (covered > 0) renderer.setScissor(0, covered, viewportWidth, viewportHeight);
+          drawWorld(motionTime);
+          renderer.setScissorTest(false);
+        }
+        else renderer.render(yosemite.scene, yosemite.camera);
+        profiler.end('sky');
+        scene.background = null;
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        aimWorld(view, 2, 400);
+        worldCamera.layers.set(1);
+        profiler.begin('store & rider');
+        fullView.width = viewportWidth;
+        fullView.height = viewportHeight;
+        if (!drawStreet) {
+          // Still compiling (or not loaded): nothing to draw yet.
+        } else renderer.render(scene, worldCamera);
         profiler.end('store & rider');
+        if (drawHome && yosemiteShown > 0) {
+          yosemiteFade ??= createFadeLayer(renderer, { finished: true });
+          yosemiteFade.render(yosemite.scene, yosemite.camera, fullView, yosemiteShown, { streaks: journey.view.streaks, flown: journey.view.flown });
+        }
+        renderer.autoClear = false;
         if (kitsuneShown() && !auditOff('kitsune')) {
           if (!experienceStage.hover) kitsune.clearHover();
           // The role card's cycling tail lights up and fades out over its turn.
           kitsune.setHighlight(experienceStage.cycleTail, cycleGlow(now));
           profiler.begin('kitsune: tails physics');
-          kitsune.update(Math.min(windDt, 0.05), now);
+          kitsune.update(Math.min(windDt, 0.05), now, { turned: yosemiteShown > 0 });
           chimes?.update(kitsune, kitsuneAlpha, Math.min(windDt, 0.05));
           profiler.end('kitsune: tails physics');
           const shown = kitsuneView(viewportWidth, viewportHeight);
           profiler.begin('kitsune: draw & glow');
-          kitsuneGlow.render(shown.x, shown.y, shown.width, shown.height, kitsuneAlpha);
+          kitsuneGlow.render(shown.x, shown.y - Math.round(viewportHeight * 0.7 * journey.view.sink), shown.width, shown.height, kitsuneAlpha);
           profiler.end('kitsune: draw & glow');
         }
         // The tails' chimes fade out as soon as the page heads off the quests page, and back in on return.
@@ -998,9 +1013,17 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         renderer.setViewport(0, 0, viewportWidth, viewportHeight);
         renderer.clearDepth();
         camera.layers.set(2);
+        camera.rotateX(journey.view.rise * 0.7);
+        camera.updateMatrixWorld();
         profiler.begin('falling petals');
-        if (!auditOff('petals')) renderer.render(scene, camera);
+        // No blossoms over Yosemite: they go as it comes.
+        petalField.material.uniforms.uOpacity.value = 1 - yosemiteShown;
+        if (!auditOff('petals') && yosemiteShown < 1) renderer.render(scene, camera);
         profiler.end('falling petals');
+        if (journey.view.streaks > 0) {
+          streakBlur ??= createStreakBlur(renderer);
+          streakBlur.render(journey.view.streaks, journey.view.flown);
+        }
         scene.background = background;
         if (import.meta.env.DEV) {
           const signature = `${view.x}|${view.y}|${view.width}|${view.height}`;
@@ -1027,12 +1050,19 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       }
     };
 
+    if (import.meta.env.DEV && window.__cherryScene) window.__cherryScene.draw = animate; // scripts/perf/passes.mjs
     animate();
 
     return () => {
       disposed = true;
       experienceStage.supported = false;
-      modelFade?.dispose();
+      street?.dispose();
+      duskSky?.dispose();
+      yosemiteFade?.dispose();
+      streakBlur?.dispose();
+      yosemite?.dispose();
+      document.documentElement.style.removeProperty('--yosemite-shown');
+      delete document.documentElement.dataset.yosemiteFlight;
       kitsuneGlow?.dispose();
       kitsune?.dispose();
       chimes?.dispose();
