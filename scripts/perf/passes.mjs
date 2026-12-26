@@ -1,43 +1,59 @@
-// What each part of a frame costs the graphics chip, by its own clock: every draw into every target timed
-// (EXT_disjoint_timer_query_webgl2), so what else the machine is doing hardly shows. Needs the dev server.
+// What each part of a frame costs: one moment frozen and drawn many times over, waiting for the chip to
+// finish, with each part left out in turn, turn about, so that whatever else the machine is doing weighs on all.
 //
-//   node scripts/perf/passes.mjs [--path /self] [--device desktop|phone] [--seconds 4]
+//   node scripts/perf/passes.mjs [--path /self] [--device desktop|phone] [--rounds 5]
 import { SITE, launch, openPage, options, waitForLoader } from './lib.mjs';
 
-const { path = '/self', device = 'desktop', seconds = 4 } = options();
-const browser = await launch({ args: ['--enable-webgl-developer-extensions', '--disable-gpu-driver-bug-workarounds', '--enable-privileged-webgl-extensions'] });
+const { path = '/self', device = 'desktop', rounds = 5 } = options();
+const browser = await launch();
 const { page } = await openPage(browser, { device });
 await page.addInitScript(() => localStorage.setItem('scene-low-performance', 'false'));
 await page.goto(`${SITE}${path}`);
 await waitForLoader(page);
-await page.waitForTimeout(2500);
-console.log(await page.evaluate(async (ms) => {
-  const { renderer } = window.__cherryScene;
+await page.waitForTimeout(3000);
+console.log(await page.evaluate(async (times) => {
+  const it = window.__cherryScene;
+  const { renderer, scene, draw } = it;
   const gl = renderer.getContext();
-  const clock = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  if (!clock) return 'no timer queries here';
+  it.held = 20;
+  const { requestAnimationFrame: real } = window;
+  await new Promise((resolve) => { real(() => real(resolve)); });
+  window.requestAnimationFrame = () => 0; // drawn only by hand from here
   const { render } = renderer;
-  const waiting = [];
-  const sums = {};
-  let frames = 0;
-  renderer.render = (scene, camera) => {
-    const target = renderer.getRenderTarget();
-    const name = `${scene.type}${scene.name ? `:${scene.name}` : ''} layers ${camera.layers.mask} ${target ? `into ${target.width}x${target.height}${target.samples ? ` x${target.samples}` : ''}` : 'to the screen'}`;
-    if (gl.getQuery(clock.TIME_ELAPSED_EXT, gl.CURRENT_QUERY)) { render.call(renderer, scene, camera); return; }
-    const query = gl.createQuery();
-    gl.beginQuery(clock.TIME_ELAPSED_EXT, query);
-    render.call(renderer, scene, camera);
-    gl.endQuery(clock.TIME_ELAPSED_EXT);
-    waiting.push([name, query]);
+  const pixel = new Uint8Array(4);
+  let skip = null;
+  renderer.render = (what, camera) => { if (!skip?.(what, camera)) render.call(renderer, what, camera); };
+  const meshes = [];
+  scene.traverse((object) => { if (object.isMesh) meshes.push(object); });
+  const named = (test) => meshes.filter((object) => test(object.material?.name ?? '', object));
+  const without = {
+    'nothing (all of it)': {},
+    'the reflections': { skip: (what, camera) => what === scene && renderer.getRenderTarget() !== null },
+    'the sky': { hide: named((name, object) => object.renderOrder === -15) },
+    'the sky and Fuji': { skip: (what, camera) => what === scene && camera.layers.mask === 1 },
+    'the street': { skip: (what, camera) => what === scene && camera.layers.mask === 2 },
+    'the ground': { hide: meshes.filter((object) => object.material?.uniforms?.uMirrorMatrix) },
+    'the models': { hide: named((name) => /^(Thing|Solid)/.test(name)) },
+    'the town and wires': { hide: named((name) => /Town|Forecourt|Wires|Smoke|Crows/.test(name)) },
+    'the petals': { skip: (what, camera) => camera.layers.mask === 4 },
   };
-  const until = performance.now() + ms;
-  while (performance.now() < until) { await new Promise(requestAnimationFrame); frames += 1; }
-  renderer.render = render;
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  const read = {};
-  waiting.forEach(([name, query]) => { if (gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) { (read[name] ??= []).push(gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6); } });
-  let total = 0;
-  Object.entries(read).forEach(([name, list]) => { const sum = list.reduce((a, b) => a + b, 0) / frames; total += sum; sums[name] = `${sum.toFixed(3)} ms a frame (${(list.length / frames).toFixed(2)} draws, middle one ${[...list].sort((a, b) => a - b)[list.length >> 1].toFixed(3)})`; });
-  return { frames, total: total.toFixed(2), size: [gl.drawingBufferWidth, gl.drawingBufferHeight], ...sums };
-}, Number(seconds) * 1000));
+  let now = performance.now() + 1000;
+  const go = (part) => {
+    skip = part.skip ?? null;
+    part.hide?.forEach((object) => { object.visible = false; });
+    draw(now += 40);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    const from = performance.now();
+    for (let i = 0; i < 8; i += 1) draw(now += 40);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    const each = (performance.now() - from) / 8;
+    part.hide?.forEach((object) => { object.visible = true; });
+    return each;
+  };
+  const taken = Object.fromEntries(Object.keys(without).map((name) => [name, []]));
+  for (let i = 0; i < times; i += 1) for (const [name, part] of Object.entries(without)) taken[name].push(go(part));
+  const middle = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+  const all = middle(taken['nothing (all of it)']);
+  return { size: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`, 'ms a frame': all.toFixed(2), costs: Object.fromEntries(Object.entries(taken).slice(1).map(([name, list]) => [name, (all - middle(list)).toFixed(2)])) };
+}, Number(rounds)));
 await browser.close();

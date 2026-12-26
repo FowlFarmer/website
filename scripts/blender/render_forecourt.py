@@ -331,27 +331,29 @@ def furnish(kit, art, cars, bake, only=()):
     # --- The kerb: precast blocks 60 cm long, 17 wide, 18 high, their road side bevelled; laid by hand and
     # driven into since, so no two quite in line. Down to nothing where cars go in and out.
     from mathutils import noise
-    n = Net('Kerb concrete'); near_ = n.even('concrete_layers', 0.62, 1.9, 0.5); far_ = n.even('brushed_concrete', 0.33, 1.5, 0.3); split = n.new('ShaderNodeSeparateXYZ'); n.join(n.at, split.inputs[0])
-    out = n.mix(1.0, n.mix(1.0, (*linear('b4b0a6'), 1), near_, 'MULTIPLY'), n.mix(0.6, (1, 1, 1, 1), far_), 'MULTIPLY')
-    rag = n.grey(n.even('rusty_metal_04', 0.8, 1.3)); foot = n.ramp(n.maths('MULTIPLY_ADD', rag, -0.045, split.outputs[2]), -0.045, 0.055, 1.0, 0.0)       # soaked and green at its foot
-    out = n.mix(foot, out, n.mix(0.85, out, (0.115, 0.135, 0.075, 1), 'MULTIPLY')); scuffed = n.maths('MULTIPLY', n.share('rubberized_track', 1.7, 0.30, 0.6), n.ramp(split.outputs[2], 0.05, 0.13)); out = n.mix(n.maths('MULTIPLY', scuffed, 0.55), out, (0.018, 0.017, 0.017, 1))
-    n.join(weather(n, out, 0.75, 0.55), n.b.inputs['Base Color']); n.join(n.maths('SUBTRACT', 0.92, n.maths('MULTIPLY', foot, 0.55)), n.b.inputs['Roughness'])
-    relief = n.new('ShaderNodeBump'); relief.inputs['Distance'].default_value = 0.012; n.join(n.maths('ADD', n.scan('concrete_layers', 'disp', 0.62).outputs[0], n.maths('MULTIPLY', n.scan('brushed_concrete', 'disp', 0.33).outputs[0], 0.4)), relief.inputs['Height']); n.join(relief.outputs[0], n.b.inputs['Normal']); materials['Kerb concrete'] = n.m
-    skin('Mortar', '5f5a50', 'concrete_layers', 0.3, 0.95, punch=1.5, dirt=0.7, runs=0)
-    LOW, HIGH = 0.035, 0.18; KERB = -23.62; DIPS = ((-17.9, -13.1), (-6.05, 3.55))          # the ways in: for the lorry, and to the shop
+    n = Net('Kerb concrete'); split = n.new('ShaderNodeSeparateXYZ'); n.join(n.at, split.inputs[0])
+    # Cast smooth and of a colour: the scans barely show but close to. A little darker where water splashes, low
+    # down, and along the odd run from its top.
+    out = n.mix(0.42, (*linear('a3a39e'), 1), n.even('concrete_wall_008', 1.9, 1.0, 0.25), 'MULTIPLY'); out = n.mix(0.30, out, n.even('brushed_concrete', 0.45, 1.0), 'MULTIPLY')
+    soak = n.ramp(n.maths('MULTIPLY_ADD', n.grey(n.even('concrete_layers', 1.4, 1.0)), -0.030, split.outputs[2]), -0.030, 0.040, 1.0, 0.0)
+    out = n.mix(n.maths('MULTIPLY', soak, 0.55), out, n.mix(1.0, out, (0.36, 0.37, 0.33, 1), 'MULTIPLY')); out = n.mix(n.maths('MULTIPLY', n.share('concrete_layers', 1.1, 0.14, 0.9, 7.0), 0.22), out, n.mix(1.0, out, (0.45, 0.44, 0.42, 1), 'MULTIPLY'))
+    n.join(out, n.b.inputs['Base Color']); n.join(n.maths('SUBTRACT', 0.86, n.maths('MULTIPLY', soak, 0.35)), n.b.inputs['Roughness'])
+    relief = n.new('ShaderNodeBump'); relief.inputs['Distance'].default_value = 0.0022; n.join(n.scan('brushed_concrete', 'disp', 0.45).outputs[0], relief.inputs['Height']); n.join(relief.outputs[0], n.b.inputs['Normal']); materials['Kerb concrete'] = n.m
+    skin('Mortar', '6f6d67', 'concrete_layers', 0.3, 0.95, punch=1.1, much=0.4, dirt=0.3, runs=0)
+    LOW, HIGH = 0.03, 0.18; KERB = -23.62; DIPS = ((-17.9, -13.1), (-6.05, 3.55))          # the ways in: for the lorry, and to the shop
     def kerb_top(x):
         for a, b_ in DIPS:
-            if a - 0.62 < x < b_ + 0.62: return LOW + (HIGH - LOW) * max(0, min(1, max(a - x, x - b_) / 0.62))
+            if a - 1.21 < x < b_ + 1.21: return LOW + (HIGH - LOW) * max(0, min(1, max(a - x, x - b_) / 1.21))
         return HIGH
     PROFILE = ((0.000, 0.0), (0.002, 0.02), (0.005, 0.06), (0.008, 0.10), (0.012, 0.135), (0.018, 0.155), (0.030, 0.170), (0.045, 0.178), (0.065, 0.180), (0.100, 0.180), (0.140, 0.180), (0.158, 0.177), (0.167, 0.166), (0.170, 0.148), (0.171, 0.09), (0.172, 0.0))
     def block(x0, x1):
-        long, slices = x1 - x0, 20; off, up, yaw = dice(-0.007, 0.007), dice(-0.004, 0.004), dice(-0.009, 0.009); own = dice(0, 90); rows = len(PROFILE); at = []
+        long, slices = x1 - x0, 12; off, up, yaw = dice(-0.0015, 0.0015), dice(-0.0010, 0.0010), dice(-0.0015, 0.0015); own = dice(0, 90); rows = len(PROFILE); at = []
         for i in range(slices + 1):
             t = i / slices; x = x0 + long * t; end = min(t, 1 - t) * long; k = kerb_top(x) / HIGH
             for y, z in PROFILE:
-                q = Vector((x * 9 + own, y * 30, z * 30)); rough = noise.noise(q) * 0.0022 + noise.noise(q * 3.1) * 0.0012
-                gone = max(0.0, noise.noise(Vector((x * 5.5 + own * 3, 7.0, 1.0))) - 0.30) * 0.045 * (1 if 0.12 < z and y < 0.05 else 0.0)       # knocks along its edge
-                gone += max(0.0, 0.028 - end) * (0.35 + max(0, noise.noise(Vector((own, x0, z * 14)))) * 1.2) * (1 if z > 0.05 else 0.3)          # and its corners
+                q = Vector((x * 9 + own, y * 30, z * 30)); rough = noise.noise(q) * 0.0004
+                gone = max(0.0, noise.noise(Vector((x * 5.5 + own * 3, 7.0, 1.0))) - 0.52) * 0.030 * (1 if 0.12 < z and y < 0.05 else 0.0)       # knocks along its edge
+                gone += max(0.0, 0.006 - end) * 0.7          # and its corners
                 push = Vector((0, 0.085 - y, 0.07 - z)).normalized() * gone if z > 0 else Vector()
                 at.append((x + (0.004 if i == 0 else -0.004 if i == slices else 0), KERB + y + off + yaw * (t - 0.5) * long + push.y - rough * (1 if y < 0.08 else -1), (z + rough + push.z) * (k if z > 0 else 1) + (up if z > 0.05 else 0)))
         faces = [(i * rows + j, (i + 1) * rows + j, (i + 1) * rows + j + 1, i * rows + j + 1) for i in range(slices) for j in range(rows - 1)]; faces += [tuple(range(rows)), tuple(slices * rows + j for j in range(rows))[::-1]]
@@ -359,13 +361,13 @@ def furnish(kit, art, cars, bake, only=()):
     for part, (left, right) in enumerate(((-29.0, -13.1), (-13.1, -0.5), (-0.5, 14.5))):
         on(f'kerb {part}'); x = left
         while x < right - 0.25:
-            block(x, min(x + 0.598, right)); k = kerb_top(x + 0.6); box('Mortar', (x + 0.601, KERB + 0.088, k * 0.44 - 0.01), (0.014, 0.150, k * 0.86)); x += 0.605
+            block(x, min(x + 0.5985, right)); k = kerb_top(x + 0.6); box('Mortar', (x + 0.6000, KERB + 0.090, k * 0.485), (0.006, 0.160, k * 0.96)); x += 0.6015
         for k in range(int((right - left) / 3.6)):      # reflectors, let into its top
             rx = left + 1.5 + k * 3.6 + dice(-0.1, 0.1)
             if kerb_top(rx) > 0.17: box('Galvanised old', (rx, KERB + 0.075, 0.190), (0.11, 0.085, 0.022)); box('Amber', (rx, KERB + 0.030, 0.191), (0.085, 0.006, 0.015))
-        for k in range(int((right - left) * 1.6)):      # what's taken root behind it and in its joints
+        for k in range(int((right - left) * 0.25)):      # what's taken root behind it and in its joints
             rx = dice(left, right)
-            if kerb_top(rx) > 0.1: prop('weed_plant_02', (rx, KERB + (0.20 if random.random() < 0.8 else -0.012), 0), dice(0, 360), dice(0.16, 0.42))
+            if kerb_top(rx) > 0.1: prop('weed_plant_02', (rx, KERB + 0.20, 0), dice(0, 360), dice(0.14, 0.26))
 
     # --- A guard rail, as along any road here: three pipes on posts, white, rust coming through.
     skin('Rail white', 'dedcd3', 'green_metal_rust', 0.42, 0.45, punch=1.5, much=0.85, deep=0.003, chips=0.85, dirt=0.55, runs=0.65)

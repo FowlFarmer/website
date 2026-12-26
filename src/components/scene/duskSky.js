@@ -99,9 +99,11 @@ export function createDuskSky(cloudMap, { small = false } = {}) {
         color = mix(color, duskGradient(vec3(dir.x, 0.012, dir.z)), 0.80 * exp(-max(dir.y, 0.0) * 24.0));
         color = mix(color, duskLand(dir), 1.0 - smoothstep(-0.007, 0.001, dir.y));
         // The mountain's own cloud, no higher than it and close about it: elsewhere, it's the photograph's.
-        vec4 low = lowCloud(dir, 1000.0) * (1.0 - smoothstep(0.085, 0.150, dir.y))
-          * smoothstep(0.935, 0.975, dot(normalize(dir.xz), normalize(uSummit)));
-        color = color * (1.0 - low.a) + low.rgb;
+        float about = (1.0 - smoothstep(0.085, 0.150, dir.y)) * smoothstep(0.935, 0.975, dot(normalize(dir.xz), normalize(uSummit)));
+        if (about > 0.0) {
+          vec4 low = lowCloud(dir, 1000.0) * about;
+          color = color * (1.0 - low.a) + low.rgb;
+        }
         gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

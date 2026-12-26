@@ -142,5 +142,12 @@ export function createLawsonStreet({ renderer, storeAsset, solidAsset, thingsAss
     useBakedLight(object.material, { reflect: 0.8, rim: [1.5, 1.05, 0.62] });
   });
   rider.traverse((object) => object.layers.enable(REFLECTED_LAYER));
-  return { store, rider, shopBounds, drawReflection: lot.drawReflection, setTime: (seconds) => { lot.setTime(seconds); windTime.value = seconds; }, dispose: lot.dispose };
+  // How many CSS pixels up the screen the ground reaches at its lowest far edge, less a few: `camera` as aimed.
+  const EDGE = [-180, 80].map((x) => new THREE.Vector3(x, 0, -55).multiplyScalar(metre).add(origin));
+  const spot = new THREE.Vector3();
+  const horizon = (camera, height) => {
+    const rows = EDGE.map((at) => store.localToWorld(spot.copy(at)).project(camera).y);
+    return Math.max(0, Math.floor((Math.min(...rows) * 0.5 + 0.5) * height) - 4);
+  };
+  return { store, rider, shopBounds, horizon, drawReflection: lot.drawReflection, setTime: (seconds) => { lot.setTime(seconds); windTime.value = seconds; }, dispose: lot.dispose };
 }

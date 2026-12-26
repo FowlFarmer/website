@@ -63,11 +63,13 @@ export function MirrorCanvas() {
 }
 
 let coverShownAt = -Infinity;
+let loadedAt = null; // when the scene first was
 const NAV_FADE_MS = 350; // App.css .nav-fade-cover's transition
 
 // The scene's frame (`source`, just drawn) into every copy, placed where the scene's canvas is;
 // `loaded`: the scene has loaded, so its canvas has faded in (App.css), and the copies do too.
 export function drawSceneMirrors(source, loaded) {
+  if (loaded) loadedAt ??= performance.now();
   if (!canvases.size) return;
   // Switched off to measure (the preview's render settings): cleared, so the scene shows through.
   if (auditOff('glass')) {
@@ -102,7 +104,12 @@ export function drawSceneMirrors(source, loaded) {
       canvas.dataset.place = place;
       Object.assign(canvas.style, { left: `${rect.left}px`, top: `${top}px`, width: `${rect.width}px`, height: `${rows * rowHeight}px` });
     }
-    if (loaded && !canvas.dataset.loaded) canvas.dataset.loaded = 'true';
+    if (loaded && !canvas.dataset.loaded) {
+      // It fades in along with the scene. A copy made later, for a page gone to since, is there at once: under it
+      // is only the still backdrop, of the place being left.
+      if (now - loadedAt > 1000) canvas.style.transition = 'none';
+      canvas.dataset.loaded = 'true';
+    }
     if (!rows) return;
     const context = canvas.getContext('2d');
     context.clearRect(0, 0, canvas.width, canvas.height);

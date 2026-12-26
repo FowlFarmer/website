@@ -913,7 +913,8 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
             yosemite.setAspect(viewportWidth / viewportHeight);
           }
           yosemite.update(renderer, look, lens, motionTime, reduceMotion ? 1 : yosemiteGlow);
-          yosemite.camera.rotateX(journey.view.drop);
+          // No higher than its sky was photographed: hardly at all through a phone's lens, which sees further up.
+          yosemite.camera.rotateX(Math.min(journey.view.drop, journey.view.drop / 0.23 * THREE.MathUtils.degToRad(Math.max(0, 24.1 - yosemite.camera.fov / 2))));
           yosemite.camera.updateMatrixWorld();
           if (flight) {
             const screens = pageScrollY() / viewportHeight;
@@ -964,7 +965,14 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         }
         aimWorld(view, 20, 9000);
         profiler.begin('sky');
-        if (drawHome) drawWorld(motionTime);
+        if (drawHome) {
+          // No lower than where the street's own ground begins: all under that is painted over.
+          const covered = drawStreet ? street.horizon(worldCamera, viewportHeight) : 0;
+          renderer.setScissorTest(covered > 0);
+          if (covered > 0) renderer.setScissor(0, covered, viewportWidth, viewportHeight);
+          drawWorld(motionTime);
+          renderer.setScissorTest(false);
+        }
         else renderer.render(yosemite.scene, yosemite.camera);
         profiler.end('sky');
         scene.background = null;
@@ -1035,6 +1043,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       }
     };
 
+    if (import.meta.env.DEV && window.__cherryScene) window.__cherryScene.draw = animate; // scripts/perf/passes.mjs
     animate();
 
     return () => {
