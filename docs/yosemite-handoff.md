@@ -16,11 +16,14 @@ old ground and Fuji photo behind him are being replaced by the view from **Yosem
 - **Foreground:** very clean. No trees, props or random things clipping in. They dislike oddly placed trees.
 - **Cliff he sits on:** like Taft Point or the edge of El Capitan: a slab jutting over the drop, on a sheer jointed wall. Held to a
   higher standard than the background.
-- **Sky:** a real fiery sunset holding high cloud only, all but still, and before it low clouds simulated live, in the same light.
+- **Sky:** light blue, with real high cirrus and some of the sunset's fire on it, all but still; before it a few very thin low clouds,
+  simulated live. (Earlier skies were turned down: deep blue, too orange, heavy cloud.)
+- **Light:** low and raking from the right, so every ridge is lit and throws a long shadow leftward. A lower sun, that left only Half Dome
+  lit, was turned down for losing that. Lit rock runs from gold to orange; shaded rock is plum or rosy, never grey.
 - **One sun, one sky.** Mountains, ledge, sky and clouds all take their light from behind the viewer, to the right. The live clouds light
   only themselves: the mountains' light is baked, so nothing live is cast on it.
-- **Photographs never light the rock.** Each carries its own day's sun. Shape comes from the lidar, light from our one sun and sky; a
-  photograph gives only stains, streaks, cracks and grain. To check: render plain grey rock, and compare.
+- **Photographs never light the rock, but keep its real stains.** Shape comes from the lidar, light from our one sun. A dark place is the
+  rock's own if photographs in every light show it: Half Dome's black stain is. Scrubbing it out was turned down.
 - Before each fix, question the whole pipeline from first principles, not only the flaw at hand.
 - **Full render resolution** (pixel ratio up to 2) for now. Speed gets one thorough pass once the features are done.
 - **Scroll:** one homogenised camera move that shows the scale: backwards and round, one way only, Half Dome going off to the left.
@@ -35,7 +38,7 @@ old ground and Fuji photo behind him are being replaced by the view from **Yosem
 | Composition, scroll, home ↔ quests crossfade | Built. Composition approved at the blockout |
 | Ledge: whole scanned rocks set together like Taft Point, path-traced light baked on (`build-ledge.py`) | In the page |
 | Dry grass blowing in the wind (`yosemiteGrass.js`); the tails' glow on the rock (`yosemiteLedge.js`) | In the page |
-| High sky: ambientCG's `EveningSkyHDRI022B` (CC0), turned so its sun is the mountains' (`sky` stage) | Baked: `sky.webp` |
+| High sky: ambientCG's `DaySkyHDRI015B` (CC0), turned so its sun is the mountains' (`sky` stage) | Baked: `sky.webp` |
 | Low clouds: one layer of live volume (`yosemiteClouds.js`), lit through `sky/cloudLight.js` | In the page |
 | Air: Rayleigh haze | Baked into `terrain.webp` |
 | Valley mist | In the page |
@@ -154,10 +157,10 @@ Then copy the new file sizes into `EXPECTED_BYTES` in `src/components/sceneFiles
 
 - `build-yosemite.py WORK grade` redoes exposure, contrast, colour and **haze** from the last render, in about a minute.
   Knobs: `EXPOSURE`, `AIR`, `develop()`.
-- High sky: `SUNSET` in `build-yosemite.py`, then its `sky` stage (about 80 s) and `optimize-yosemite.mjs WORK 64000 sky`. Its turn follows `SUN`:
+- High sky: `SUNSET` in `build-yosemite.py`, then its `sky` stage (about 40 s) and `optimize-yosemite.mjs WORK 64000 sky`. Its turn follows `SUN`:
   don't pick a prettier side of the capture, or its light stops agreeing with the rock.
-- Low clouds, live in `yosemiteClouds.js`: `SUN` and `LIT` (both measured from the high sky), `WIND`, `START` (the moment it opens on), `LENS`,
-  `DENSE`, `weather()` for where the banks are, `banks()` for their shape. Judge several moments, not one: `sky-snap.mjs OUT.png SECONDS`.
+- Low clouds, live in `yosemiteClouds.js`: `SUN` and `LIT`, `WIND`, `START` (the moment it opens on), `LENS`,
+  `KINDS` (count, shape, density: the owner's own, set with the `clouds` sliders that the page shows anywhere but the live site), `weather()` for where the banks are, `banks()` for their shape. Judge several moments, not one: `sky-snap.mjs OUT.png SECONDS`.
 - Mist: `mist` in `yosemiteBackdrop.js`.
 - The ledge: `ROCKS` in `build-ledge.py`: which scans, where, how turned and sized, in metres about his seat; `SUN` for its light.
 - The tails' glow on the rock: `TAIL_GLOW` in `kitsuneRig.js`. The wind in the grass: `gust()` in `yosemiteGrass.js`.
@@ -197,14 +200,19 @@ The owner hasn't yet said to start this, so ask.
 - **Ledge:** two Poly Haven scans kept whole (a boulder three times over, a cliff twice), with rubble and grass where they'd gather.
   `bake` drops what the page's camera never sees (`STOPS`, which must match `yosemiteFlight.js`), thins the rest to about 65,000
   triangles, and bakes the finished light onto it from the full scans. So the page only looks it up, and adds the tails' glow.
-- **Grass:** one blade, drawn once for each line of `grass.bin`; gusts roll across it in the vertex shader.
+- **Grass:** only where the owner chose, spot by spot (`kept()` in `build-ledge.py`); anywhere else, above all on a slope, was "growing hairs". One blade, drawn once for each line of `grass.bin`; gusts roll across it in the vertex shader.
 - **Air:** `grade` works out, step by step, which air the evening sun reaches past the cliffs to the west (`sunlit_air()`): blue where
   it's in shade, gold where it's not.
 - **Figure:** `figure-light.bin` holds two bytes for each of his points: how much sun and how much sky reach it.
-- **Half Dome's face:** a real photograph, taken from near North Dome, laid onto the lidar through its own solved camera (`FACE`), with
-  its broad light and dark taken out (`photos()`). Its thin dark lines are cut in as cracks (`face_relief()`). The face stays flat; only
-  the pillars at its left stand out. The shoulder behind it is plain granite, with the lidar's own ledges (`slab_relief()`).
-- **Light on the mountains:** `SUN`, and the same evening sky the page shows, all round (`skylight()`), which tints the haze too.
+- **Half Dome:** two real photographs laid onto the lidar through their own solved cameras (`walls` stage): its face from near North Dome
+  (`FACE`), the layered dome behind from by Glacier Point (`DOME`, solved from the skyline to 3 pixels). Thin dark lines are cut in as cracks
+  (`relief_of_photo()`). The face stays flat; only the pillars at its left stand out.
+- **Bare rock no photograph shows** wears a piece of the dome's own (`bare.png`, cut in `walls()`), at two sizes, colour and depth: `open` in
+  `picture_of()` says where. A plain fill, or a photograph seen edge on, reads as smooth paint, and the owner spots it at once. To find such
+  places, colour the view by where its rock comes from, and mark where the finished picture has little contrast at 1 to 7 pixels.
+- **Light on the mountains:** `SUN`, `SUNLIGHT`, and `skylight()`: a rosier evening than the sky shown, for plum shadows. The page finishes
+  the colours as it draws (`yosemiteBackdrop.js`), so those can be changed without rendering. The blue of distance is `AIR`, in `grade`
+  (2 minutes); its strength was settled with the owner.
 - **Every other cliff and far ridge:** scanned cliffs, whose heights shape the ground as well as colour it (`CLIFFS`, `relief_of()`).
 - **Sky:** the clouds are real volumes: at each step along a ray, the light left after the cloud between there and the sun is read from a shared
   block (`cloudLight.js`), and coloured as the high sky's own clouds are. They're drawn a few rows a frame into a panorama.
@@ -212,7 +220,7 @@ The owner hasn't yet said to start this, so ask.
   turn with it, scaled for the two lenses, so they slide behind him as far as they really would. `SHELF_SWING` and `SHELF_EASE`
   tune the feel. `shoot-quests.mjs` holds the sway still, so check it in the page.
 - **Sources:** scans are from Poly Haven (CC0). Half Dome's face is "Half Dome from near North Dome September 27 2025" by
-  Rinaldo21, Wikimedia Commons (CC0). The lidar and the aerial photograph (NAIP) are USGS, public domain.
+  Rinaldo21, and the dome is "Half Dome late October 2024", both Wikimedia Commons (CC0). The lidar and the aerial photograph (NAIP) are USGS, public domain.
 
 | File | What it does |
 | --- | --- |
@@ -260,8 +268,9 @@ The owner hasn't yet said to start this, so ask.
   figure and tails were the heaviest part when last taken apart. The page drops itself to 30 if it can't hold 60.
 - A real phone.
 
-A frame at 2880x1800 on the owner's Mac takes about 26 ms (so the page settles at 30 fps; at 1440x900 it takes about 9): the tails some 14 of
-it, the glow about 9, the mountains, sky and clouds about 3. Drawing the clouds in fewer, larger slices was tried: no quicker, and it hitches.
+A frame at 2880x1800 took about 15 ms of the graphics chip, nearly all of it whole-screen passes round the tails' glow, not the tails. Now
+`createGlowLayer` works only on the part of the screen he's in, makes the glow at a quarter of the pixels, and lays it all on in one pass:
+about 8 ms, and 38 fps became 58 on the owner's Retina screen. Uncapped frame rates mislead: time several frames, then read a pixel back.
 
 Downloads for this scene: about 4.7 MB on desktop, 2.0 MB on a phone (the plan's budget: 2.5 and 1.2), without the figure and tails.
 The ledge is 2.9 MB of it.

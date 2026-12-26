@@ -480,6 +480,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         }
         built.textures.forEach((texture) => renderer.initTexture(texture));
         yosemite = built;
+        if (SHOW_FRAME_METER) yosemite.setClouds(tuning.cloudCount, tuning.cloudShape, tuning.cloudDensity);
         if (import.meta.env.DEV && window.__cherryScene) window.__cherryScene.yosemite = yosemite;
       } catch (error) {
         if (!disposed) console.error('Unable to load the Yosemite backdrop.', error);
@@ -768,7 +769,14 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     setTargetFps(capFor() || null);
     // The preview's render settings, live (antialiasing waits for a reload).
     const petalCount = petalField.geometry.instanceCount;
+    const cloudsAsTuned = () => yosemite?.setClouds(tuning.cloudCount, tuning.cloudShape, tuning.cloudDensity);
+    let tuned = '';
     const applyTuning = () => {
+      cloudsAsTuned();
+      // (The clouds' sliders shouldn't make every buffer anew.)
+      const { cloudCount, cloudShape, cloudDensity, ...rest } = tuning;
+      if (tuned === JSON.stringify(rest)) return;
+      tuned = JSON.stringify(rest);
       renderer.setPixelRatio(pixelRatio());
       renderer.setSize(viewportWidth, viewportHeight);
       const frame = kitsuneFrame();

@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { BEND_REACH } from './kitsuneTails.js';
 
 // Holographic tails: mostly light added over the scene, so it shows through them. The sculpt's fur is many
@@ -240,160 +240,343 @@ export function createGlowComposer(renderer, scene, camera) {
   };
 }
 
-// The kitsune as a layer over a scene that's already drawn, rendered the way the lab renders it
-// (createGlowComposer): the screen behind the kitsune's view is copied into its own linear buffer,
-// `camera`'s view of `scene` (which should hold nothing else on that camera's layers) is drawn over
-// it there, the bloom runs over the whole picture, and it goes back onto the screen, inside the
-// given viewport, converted to screen colours without tone mapping (as the lab's output does). At
-// `opacity` below 1 it mixes back towards what was there. `warm` runs it once off screen, so its
-// shaders are compiled before it's first seen. `glowTexture` renders the kitsune alone over black
-// and returns it (linear, premultiplied), for baking stills of him.
-const LINEAR = 'vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }';
+// The kitsune as a layer over a scene that's already drawn, looking as the lab draws it
+// (createGlowComposer): what's on screen behind his view is kept as a texture, `camera`'s view of
+// `scene` (which should hold nothing else on that camera's layers) is drawn alone, over nothing, the
+// bloom is made from the two together, and one last pass lays him and his glow over what was there,
+// in linear light, inside the given viewport, converted to screen colours without tone mapping (as
+// the lab's output does). Every pass over the whole screen costs about a millisecond on a dense one, so
+// the picture behind is never drawn into a buffer of its own, and only the part of the view he and
+// his glow are in is worked on at all. At `opacity` below 1 it mixes back
+// towards what was there. `warm` runs it once off screen, so its shaders are compiled before it's
+// first seen. `glowTexture` renders the kitsune alone over black and returns it (linear,
+// premultiplied), for baking stills of him.
+const PICTURE = /* glsl */ `
+  uniform sampler2D tDrawn;
+  uniform sampler2D tBehind;
+  uniform float withBackdrop;
+  varying vec2 vUv;
+  vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+  vec3 there(vec2 at) { return toLinear(texture2D(tBehind, at).rgb) * withBackdrop; }
+  // What's behind him, as it's seen through him. His tails are light added to it, which over a bright sky
+  // would only burn out white: so the brighter it is, the more it gives way to them, and they keep their colour.
+  vec3 through(vec3 behind, vec4 him) {
+    float bright = smoothstep(0.22, 0.62, dot(behind, vec3(0.2126, 0.7152, 0.0722)));
+    float light = max(him.r, max(him.g, him.b));
+    return behind * (1.0 - him.a) * (1.0 - bright * 0.62 * (1.0 - exp(-light * 2.2)));
+  }`;
+// How far past a tail its glow is given room, in CSS pixels.
+const GLOW_ROOM = 130;
 const QUAD_VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 export function createGlowLayer(renderer, scene, camera) {
-  const screen = new THREE.Vector2();
-  // The part of the screen the view covers, as a fraction of it: x, y, width, height.
-  const view = new THREE.Vector4(0, 0, 1, 1);
+  const corner = new THREE.Vector2();
   let behind = null;
-  let withBackdrop = true;
-  const backdrop = new FullScreenQuad(new THREE.ShaderMaterial({
-    uniforms: { tBehind: { value: null }, view: { value: view } },
+  // He's drawn with smoothed edges into a buffer of his own, premultiplied over nothing.
+  const drawn = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  const shared = {
+    tDrawn: { value: drawn.texture },
+    tBehind: { value: null },
+    withBackdrop: { value: 1 },
+  };
+  const material = (uniforms, body) => new THREE.ShaderMaterial({
+    uniforms: { ...shared, ...uniforms },
     vertexShader: QUAD_VERTEX,
-    fragmentShader: `uniform sampler2D tBehind;
-      uniform vec4 view;
-      varying vec2 vUv;
-      ${LINEAR}
-      void main() { gl_FragColor = vec4(toLinear(texture2D(tBehind, view.xy + vUv * view.zw).rgb), 1.0); }`,
-    depthTest: false,
-    depthWrite: false,
-    blending: THREE.NoBlending,
-  }));
-  // He's drawn with smoothed edges into a buffer of his own, then copied on once: the bloom's many
-  // passes over a smoothed buffer cost as much again as the rest of the frame.
-  const smooth = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-  const copy = new FullScreenQuad(new THREE.ShaderMaterial({
-    uniforms: { tDrawn: { value: smooth.texture } },
-    vertexShader: QUAD_VERTEX,
-    fragmentShader: 'uniform sampler2D tDrawn; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDrawn, vUv); }',
+    fragmentShader: `${PICTURE}\n${body}`,
     depthTest: false,
     depthWrite: false,
     toneMapped: false,
     blending: THREE.NoBlending,
-  }));
-  // The backdrop, then the kitsune over it, into the composer's buffer.
-  const scenePass = new Pass();
-  scenePass.needsSwap = false;
-  scenePass.render = (_renderer, _writeBuffer, readBuffer) => {
-    const background = scene.background;
+  });
+  // The bloom, as UnrealBloomPass has it (strength 0.55, radius 0.5, threshold 0.9): what's bright enough
+  // to glow, blurred five times, each wider and on a picture half the size of the last, then summed. On
+  // a dense screen the first is as small as the second, with half the reach: no eye can tell, and it's a
+  // quarter of the pixels. `coarse`: 1, or 2 there.
+  const GLOW = 3 * 0.55 * 0.6; // its strength, by its radius (which at 0.5 weighs all five alike)
+  const REACH = [6, 10, 14, 18, 22];
+  let coarse = 0;
+  const target = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  const bright = target(), across = REACH.map(target), down = REACH.map(target), summed = target();
+  const brightening = material({ texel: { value: new THREE.Vector2() } }, `
+    uniform vec2 texel; // of this pass's own picture
+    vec3 lit(vec2 at) {
+      vec4 him = texture2D(tDrawn, at);
+      // (A bright sky mustn't count towards his glow, or every hair before it flares.)
+      vec3 picture = min(through(there(at), him), vec3(0.42)) + him.rgb;
+      return picture * smoothstep(0.9, 0.91, dot(picture, vec3(0.2126, 0.7152, 0.0722)));
+    }
+    void main() {
+      #if COARSE == 2
+        vec2 o = texel * 0.25, u = vec2(o.x, -o.y);
+        gl_FragColor = vec4((lit(vUv - o) + lit(vUv + o) + lit(vUv - u) + lit(vUv + u)) * 0.25, 1.0);
+      #else
+        gl_FragColor = vec4(lit(vUv), 1.0);
+      #endif
+    }`);
+  // A blur along one line. Neighbouring samples are read two at a time, from between them.
+  const blurs = REACH.map(() => material({ tFrom: { value: null }, along: { value: new THREE.Vector2() }, taps: { value: [] } }, `
+    uniform sampler2D tFrom;
+    uniform vec2 along;
+    uniform vec2 taps[TAPS]; // how far, and how much
+    void main() {
+      vec3 sum = texture2D(tFrom, vUv).rgb * taps[0].y;
+      for (int i = 1; i < TAPS; i++) sum += (texture2D(tFrom, vUv + along * taps[i].x).rgb + texture2D(tFrom, vUv - along * taps[i].x).rgb) * taps[i].y;
+      gl_FragColor = vec4(sum, 1.0);
+    }`));
+  const summing = material(Object.fromEntries(REACH.map((_, i) => [`t${i}`, { value: down[i].texture }])), `
+    uniform sampler2D t0, t1, t2, t3, t4;
+    void main() {
+      vec3 sum = texture2D(t0, vUv).rgb + texture2D(t1, vUv).rgb + texture2D(t2, vUv).rgb + texture2D(t3, vUv).rgb + texture2D(t4, vUv).rgb;
+      gl_FragColor = vec4(sum * ${GLOW.toFixed(4)}, 0.0);
+    }`);
+  const glowing = { value: summed.texture };
+  const setBloom = (width, height, dense) => {
+    const size = (share) => [Math.max(1, Math.round(width / share)), Math.max(1, Math.round(height / share))];
+    if (coarse !== dense) {
+      coarse = dense;
+      brightening.defines = { COARSE: coarse };
+      brightening.needsUpdate = true;
+      REACH.forEach((reach, i) => {
+        const far = i ? reach : reach / coarse, sigma = far / 3;
+        const weight = (k) => (k < far ? (0.39894 * Math.exp((-0.5 * k * k) / (sigma * sigma))) / sigma : 0);
+        const taps = [new THREE.Vector2(0, weight(0))];
+        for (let k = 1; k < far; k += 2) {
+          const both = weight(k) + weight(k + 1);
+          taps.push(new THREE.Vector2(k + weight(k + 1) / both, both));
+        }
+        blurs[i].defines = { TAPS: taps.length };
+        blurs[i].uniforms.taps.value = taps;
+        blurs[i].needsUpdate = true;
+      });
+    }
+    bright.setSize(...size(2 * coarse));
+    summed.setSize(...size(2 * coarse));
+    brightening.uniforms.texel.value.set(1 / bright.width, 1 / bright.height);
+    REACH.forEach((_, i) => [across[i], down[i]].forEach((each) => each.setSize(...size(i ? 2 ** (i + 1) : 2 * coarse))));
+  };
+  const output = material({ tGlow: glowing, opacity: { value: 1 }, fade: { value: new THREE.Vector4() } }, `
+    uniform sampler2D tGlow;
+    uniform vec4 fade; // left, bottom, right, top: how much of the part worked on the glow gives out over, there
+    uniform float opacity;
+    void main() {
+      vec4 him = texture2D(tDrawn, vUv);
+      vec3 before = there(vUv);
+      vec4 within = smoothstep(vec4(0.0), max(fade, vec4(1e-6)), vec4(vUv, 1.0 - vUv));
+      vec3 glow = texture2D(tGlow, vUv).rgb * within.x * within.y * within.z * within.w;
+      vec3 after = through(before, him) + him.rgb + glow;
+      gl_FragColor = vec4(mix(before, max(after, 0.0), opacity), 1.0);
+      #include <colorspace_fragment>
+    }`);
+  // For baking: him and his glow alone, coverage and all.
+  const alone = material({ tGlow: glowing }, `
+    uniform sampler2D tGlow;
+    void main() { gl_FragColor = texture2D(tDrawn, vUv) + texture2D(tGlow, vUv); }`);
+  let baked = null;
+  setBloom(1, 1, 1);
+  const quad = new FullScreenQuad(output);
+  const clearColor = new THREE.Color();
+  // The whole view, in the screen's own pixels, and the part of it worked on: `part`, from its lower left.
+  // Its size only changes when it must (new buffers each time), and it moves in steps of STEP, which
+  // the smallest blur's pixels fit, so the glow doesn't crawl as it moves.
+  const STEP = 64;
+  const whole = new THREE.Vector2(1, 1);
+  const part = new THREE.Vector4(0, 0, 1, 1);
+  let share = 1;
+  let roomy = 0; // frames it's been larger than it need be
+  const fit = (width, height) => {
+    if (part.z === width && part.w === height && drawn.width === Math.max(1, Math.round(width * share))) return;
+    part.z = width;
+    part.w = height;
+    drawn.setSize(Math.max(1, Math.round(width * share)), Math.max(1, Math.round(height * share)));
+    setBloom(drawn.width, drawn.height, renderer.getPixelRatio() * share > 1.5 ? 2 : 1);
+  };
+  // Where he is on screen: the tails by their chains, whatever else by a scattering of its points.
+  const points = new WeakMap();
+  const pointsOf = (mesh) => {
+    let found = points.get(mesh.geometry);
+    if (!found) {
+      const { position, restOffset } = mesh.geometry.attributes;
+      if (mesh.material.uniforms?.tailNodes) {
+        found = { reach: 0 };
+        for (let i = 0; i < restOffset.count; i += 1) found.reach = Math.max(found.reach, Math.hypot(restOffset.getX(i), restOffset.getY(i)));
+      } else if (!mesh.geometry.isInstancedBufferGeometry) {
+        const every = Math.max(1, Math.floor(position.count / 400));
+        found = { places: [] };
+        for (let i = 0; i < position.count; i += every) found.places.push(new THREE.Vector3().fromBufferAttribute(position, i));
+      } else found = { places: [] }; // grass: within a hair of the ledge it's on
+      points.set(mesh.geometry, found);
+    }
+    return found;
+  };
+  const toClip = new THREE.Matrix4();
+  const at = new THREE.Vector4();
+  const bounds = { left: 0, right: 0, low: 0, high: 0 };
+  const find = () => {
+    Object.assign(bounds, { left: Infinity, right: -Infinity, low: Infinity, high: -Infinity });
+    let clear = true;
+    const reachOut = (x, y, z, margin, size) => {
+      at.set(x, y, z, 1).applyMatrix4(toClip);
+      if (at.w <= camera.near) { clear = false; return; }
+      const more = margin + (size / at.w) * camera.projectionMatrix.elements[5] * 0.5 * whole.y;
+      const px = (at.x / at.w * 0.5 + 0.5) * whole.x, py = (at.y / at.w * 0.5 + 0.5) * whole.y;
+      bounds.left = Math.min(bounds.left, px - more);
+      bounds.right = Math.max(bounds.right, px + more);
+      bounds.low = Math.min(bounds.low, py - more);
+      bounds.high = Math.max(bounds.high, py + more);
+    };
+    camera.updateMatrixWorld();
+    const ratio = renderer.getPixelRatio();
+    scene.traverseVisible((mesh) => {
+      if (!mesh.isMesh || !mesh.layers.test(camera.layers)) return;
+      toClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+      const { reach, places } = pointsOf(mesh);
+      if (places) places.forEach((p) => reachOut(p.x, p.y, p.z, 24 * ratio, 0));
+      else {
+        const { value } = mesh.material.uniforms.tailNodes;
+        for (let i = 0; i < value.length; i += 16) reachOut(value[i], value[i + 1], value[i + 2], GLOW_ROOM * ratio, reach);
+      }
+    });
+    return clear && bounds.left < bounds.right;
+  };
+  // Chooses the part of the view to work on this frame.
+  const place = (all) => {
+    if (all || !find()) {
+      part.x = part.y = 0;
+      fit(whole.x, whole.y);
+      return;
+    }
+    const wanted = (low, high, most) => {
+      const from = Math.min(Math.max(Math.floor(low / STEP) * STEP, 0), Math.floor(Math.max(most - STEP, 0) / STEP) * STEP);
+      return [from, Math.min(Math.ceil((Math.min(high, most) - from) / STEP) * STEP, most - from)];
+    };
+    const [x, width] = wanted(bounds.left, bounds.right, whole.x);
+    const [y, height] = wanted(bounds.low, bounds.high, whole.y);
+    const least = (size) => Math.max(size, STEP);
+    const grows = width > part.z || height > part.w;
+    roomy = width < part.z - 2 * STEP || height < part.w - 2 * STEP ? roomy + 1 : 0;
+    if (grows || roomy > 45) {
+      roomy = 0;
+      // A little over, or a sway back and forth would make new buffers each time.
+      fit(Math.min(least(width) + STEP, whole.x), Math.min(least(height) + STEP, whole.y));
+    }
+    part.x = Math.max(0, Math.min(x, Math.ceil((whole.x - part.z) / STEP) * STEP));
+    part.y = Math.max(0, Math.min(y, Math.ceil((whole.y - part.w) / STEP) * STEP));
+  };
+  const pass = (target, using) => {
+    quad.material = using;
+    renderer.setRenderTarget(target);
+    quad.render(renderer);
+  };
+  // Draws him, then the glow, each into its own buffer.
+  const prepare = () => {
+    const { background } = scene;
+    const { autoClear } = renderer;
     scene.background = null;
-    renderer.setRenderTarget(smooth);
+    renderer.autoClear = false;
+    // The whole view, laid so that the part wanted falls within the buffer: his camera's none the wiser.
+    drawn.viewport.set(-part.x * share, -part.y * share, whole.x * share, whole.y * share);
+    renderer.setRenderTarget(drawn);
     renderer.setClearColor(0x000000, 0);
     renderer.clear(true, true, true);
-    if (withBackdrop) backdrop.render(renderer);
-    const autoClear = renderer.autoClear;
-    renderer.autoClear = false;
     renderer.render(scene, camera);
-    renderer.autoClear = autoClear;
     scene.background = background;
-    renderer.setRenderTarget(readBuffer);
-    copy.render(renderer);
+
+    pass(bright, brightening);
+    let from = bright;
+    blurs.forEach((blur, i) => {
+      const { tFrom, along } = blur.uniforms;
+      tFrom.value = from.texture;
+      along.value.set(1 / across[i].width, 0);
+      pass(across[i], blur);
+      tFrom.value = across[i].texture;
+      along.value.set(0, 1 / across[i].height);
+      pass(down[i], blur);
+      from = down[i];
+    });
+    pass(summed, summing);
+    renderer.autoClear = autoClear;
   };
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
-  composer.renderToScreen = false;
-  composer.addPass(scenePass);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 0.9);
-  composer.addPass(bloom);
-  const output = new FullScreenQuad(new THREE.ShaderMaterial({
-    uniforms: { tDiffuse: { value: null }, tBehind: { value: null }, view: { value: view }, opacity: { value: 1 } },
-    vertexShader: QUAD_VERTEX,
-    fragmentShader: `uniform sampler2D tDiffuse;
-      uniform sampler2D tBehind;
-      uniform vec4 view;
-      uniform float opacity;
-      varying vec2 vUv;
-      ${LINEAR}
-      void main() {
-        vec3 there = toLinear(texture2D(tBehind, view.xy + vUv * view.zw).rgb);
-        gl_FragColor = vec4(mix(there, max(texture2D(tDiffuse, vUv).rgb, 0.0), opacity), 1.0);
-        #include <colorspace_fragment>
-      }`,
-    depthTest: false,
-    depthWrite: false,
-    toneMapped: false,
-    blending: THREE.NoBlending,
-  }));
-  const clearColor = new THREE.Color();
-  const render = (x, y, width, height, opacity = 1) => {
+  const render = (x, y, width, height, opacity = 1, all = false) => {
     const clearAlpha = renderer.getClearAlpha();
+    const { autoClear } = renderer;
     renderer.getClearColor(clearColor);
-    // What's on screen now, to draw him over.
+    place(all);
+    // What's on screen there now, to draw him over.
     renderer.setRenderTarget(null);
-    renderer.getDrawingBufferSize(screen);
-    if (!behind || behind.image.width !== screen.x || behind.image.height !== screen.y) {
+    if (!behind || behind.image.width !== part.z || behind.image.height !== part.w) {
       behind?.dispose();
-      behind = new THREE.FramebufferTexture(screen.x, screen.y);
-      backdrop.material.uniforms.tBehind.value = behind;
-      output.material.uniforms.tBehind.value = behind;
+      behind = new THREE.FramebufferTexture(part.z, part.w);
+      Object.assign(behind, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      shared.tBehind.value = behind;
     }
-    renderer.copyFramebufferToTexture(behind);
     const ratio = renderer.getPixelRatio();
-    view.set((x * ratio) / screen.x, (y * ratio) / screen.y, (width * ratio) / screen.x, (height * ratio) / screen.y);
-    withBackdrop = true;
-    composer.render();
-    output.material.uniforms.tDiffuse.value = composer.readBuffer.texture;
-    output.material.uniforms.opacity.value = opacity;
+    corner.set(Math.round(x * ratio) + part.x, Math.round(y * ratio) + part.y);
+    renderer.copyFramebufferToTexture(behind, corner);
+    shared.withBackdrop.value = 1;
+    // The glow gives out before the edge of the part, but not at the view's own.
+    const over = (GLOW_ROOM * 0.6 * ratio);
+    output.uniforms.fade.value.set(part.x > 0 ? over / part.z : 0, part.y > 0 ? over / part.w : 0, part.x + part.z < whole.x ? over / part.z : 0, part.y + part.w < whole.y ? over / part.w : 0);
+    prepare();
+    output.uniforms.opacity.value = opacity;
+    renderer.autoClear = false;
     renderer.setRenderTarget(null);
-    renderer.setViewport(x, y, width, height);
-    output.render(renderer);
+    if (all) renderer.setViewport(x, y, width, height);
+    else renderer.setViewport(corner.x / ratio, corner.y / ratio, part.z / ratio, part.w / ratio);
+    quad.material = output;
+    quad.render(renderer);
+    renderer.autoClear = autoClear;
     renderer.setClearColor(clearColor, clearAlpha);
   };
   return {
     render,
-    // `scale`: the glow drawn at that share of the renderer's resolution.
+    // `scale`: him and his glow drawn at that share of the renderer's resolution.
     setSize: (width, height, scale = 1) => {
-      composer.setPixelRatio(renderer.getPixelRatio() * scale);
-      composer.setSize(width, height);
+      const ratio = renderer.getPixelRatio();
+      share = scale;
+      whole.set(Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio)));
       // A dense screen's pixels are half the size, so half the samples smooth them as well.
-      const samples = composer._pixelRatio > 1.5 ? 2 : 4;
-      if (smooth.samples !== samples) {
-        smooth.dispose();
-        smooth.samples = samples;
+      const samples = ratio * scale > 1.5 ? 2 : 4;
+      if (drawn.samples !== samples) {
+        drawn.dispose();
+        drawn.samples = samples;
       }
-      smooth.setSize(composer.readBuffer.width, composer.readBuffer.height);
+      part.set(0, 0, 0, 0);
+      fit(whole.x, whole.y);
     },
     // Fully transparent, so nothing shows; the caller restores its viewport afterwards.
-    warm: () => render(0, 0, 1, 1, 0),
+    warm: () => render(0, 0, 1, 1, 0, true),
     // The glow's own shaders compiled ahead the way the scene's are (off the page's thread where
     // the browser can), so its first draw (warm) doesn't compile them there and then: the bloom's
-    // and the backdrop's for its buffers, the output's for the screen.
+    // for its buffers, the output's for the screen.
     compile: (camera) => {
-      const quad = new THREE.PlaneGeometry(2, 2);
+      const plane = new THREE.PlaneGeometry(2, 2);
       const sceneOf = (materials) => {
         const holder = new THREE.Scene();
-        materials.forEach((material) => holder.add(new THREE.Mesh(quad, material)));
+        materials.forEach((each) => holder.add(new THREE.Mesh(plane, each)));
         return holder;
       };
       const target = renderer.getRenderTarget();
-      renderer.setRenderTarget(composer.readBuffer);
-      const buffers = renderer.compileAsync(sceneOf([backdrop.material, copy.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial]), camera);
+      renderer.setRenderTarget(bright);
+      const buffers = renderer.compileAsync(sceneOf([brightening, ...blurs, summing]), camera);
       renderer.setRenderTarget(null);
-      const screenPass = renderer.compileAsync(sceneOf([output.material]), camera);
+      const screenPass = renderer.compileAsync(sceneOf([output]), camera);
       renderer.setRenderTarget(target);
-      return Promise.all([buffers, screenPass]).finally(() => quad.dispose());
+      return Promise.all([buffers, screenPass]).finally(() => plane.dispose());
     },
     glowTexture: () => {
-      withBackdrop = false;
-      composer.render();
-      return composer.readBuffer.texture;
+      baked ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+      shared.withBackdrop.value = 0;
+      place(true);
+      baked.setSize(drawn.width, drawn.height);
+      prepare();
+      pass(baked, alone);
+      return baked.texture;
     },
     dispose: () => {
-      composer.dispose();
-      smooth.dispose();
+      [drawn, bright, summed, ...across, ...down].forEach((each) => each.dispose());
+      baked?.dispose();
       behind?.dispose();
-      for (const quad of [backdrop, copy, output]) {
-        quad.material.dispose();
-        quad.dispose();
-      }
+      [brightening, ...blurs, summing, output, alone].forEach((each) => each.dispose());
+      quad.dispose();
     },
   };
 }

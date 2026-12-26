@@ -24,6 +24,10 @@ const fragmentShader = `
   varying vec3 vPlace;
   void main() {
     vec3 color = texture2D(lit, vUv, -0.5).rgb;
+    // Out of the sun it's plum, as the mountains are (yosemiteBackdrop.js), not brown.
+    float tone = dot(color, vec3(0.3, 0.6, 0.1));
+    float shade = 1.0 - smoothstep(0.045, 0.16, tone);
+    color = mix(color, color * 0.35 + tone * vec3(1.16, 0.86, 1.22) * 0.72, shade);
     vec3 normal = normalize(texture2D(facing, vUv).xyz * 2.0 - 1.0);
     vec3 toEye = normalize(cameraPosition - vPlace);
     // The rock's own grain, without the light that's baked into it: how much brighter this spot is

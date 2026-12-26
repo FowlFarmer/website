@@ -16,7 +16,7 @@ const vertexShader = `
   varying vec3 vPlace;
   varying vec3 vShade;
   // How hard it's blowing at a spot, 0 to 1: long gusts rolling downwind, with shorter ones in them.
-  const vec2 DOWNWIND = vec2(0.606, -0.795);
+  const vec2 DOWNWIND = vec2(0.929, -0.370);
   float gust(vec2 at) {
     float along = dot(at, DOWNWIND), aside = dot(at, vec2(DOWNWIND.y, -DOWNWIND.x));
     float slow = sin(along * 0.55 - clock * 1.5 + sin(aside * 0.45 + clock * 0.23) * 1.3);
@@ -45,9 +45,9 @@ const vertexShader = `
     float wide = max(shape.w * (1.0 - up * 0.8), pixel * mix(1.25, 0.8, up));
     place += normalize(vec3(toEye.z, 0.0, -toEye.x)) * position.x * wide;
     vPlace = place;
-    // Straw: gold in the sun, dusky violet out of it, darker down among the others.
+    // Straw: orange in the last of the sun, pale and pinkish out of it, darker down among the others.
     float deep = mix(0.35, 1.0, smoothstep(0.0, 0.7, up));
-    vShade = (light.x * vec3(0.62, 0.33, 0.115) * (0.85 + 0.35 * blow * up) + light.y * vec3(0.075, 0.062, 0.095)) * deep * (0.6 + 0.6 * fract(own * 1.7));
+    vShade = (light.x * vec3(0.44, 0.175, 0.040) * (0.85 + 0.35 * blow * up) + light.y * vec3(0.205, 0.150, 0.108)) * deep * (0.6 + 0.6 * fract(own * 1.7));
     // No two alike: bleached, tawny, and a few still a little green.
     vShade *= mix(vec3(1.12, 1.06, 1.05), mix(vec3(0.95, 0.78, 0.62), vec3(0.62, 0.78, 0.50), step(0.86, fract(own * 3.1))), fract(own * 5.3));
     gl_Position = projectionMatrix * viewMatrix * vec4(place, 1.0);

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { TUNING_DEFAULTS, freezes, loads, measure, onTuningChange, profile, sceneFrames, setTuning, targetFps, tuning } from './frameStats.js';
 
 // Frames per second, the 95th percentile frame time and the frame budget for the target rate, in
@@ -109,6 +110,25 @@ function RenderSettings() {
     </div>
   );
 }
+// Sliders for the low clouds over Yosemite (the quests page), to find how they look best.
+const CLOUDS = [['cloudCount', 'count', 'none', 'many'], ['cloudShape', 'shape', 'puffy', 'wispy'], ['cloudDensity', 'density', 'sheer', 'thick']];
+function CloudSettings() {
+  const [values, setValues] = useState(() => ({ ...tuning }));
+  useEffect(() => onTuningChange((next) => setValues({ ...next })), []);
+  return (
+    <div className="frame-audit frame-settings frame-clouds">
+      <strong>low clouds (reset: as they are on the site)</strong>
+      {CLOUDS.map(([key, label, least, most]) => (
+        <label className="frame-setting" key={key}>
+          <span>{label}: {least} to {most}</span>
+          <input type="range" min={0} max={key === 'cloudDensity' ? 4 : 2} step={0.05} value={values[key]} onChange={(event) => setTuning({ [key]: Number(event.target.value) })} />
+          <output>{values[key].toFixed(2)}</output>
+        </label>
+      ))}
+      <button type="button" onClick={() => setTuning({ cloudCount: TUNING_DEFAULTS.cloudCount, cloudShape: TUNING_DEFAULTS.cloudShape, cloudDensity: TUNING_DEFAULTS.cloudDensity })}>reset</button>
+    </div>
+  );
+}
 const aaAtLoad = tuning.antialias;
 const riderAtLoad = tuning.riderTextures;
 
@@ -162,6 +182,8 @@ function Audit() {
 export default function FrameMeter() {
   const ref = useRef(null);
   const [open, setOpen] = useState(false);
+  const [clouds, setClouds] = useState(false);
+  const onQuests = useLocation().pathname.startsWith('/quests');
   useEffect(() => {
     const display = [];
     let frame = 0;
@@ -190,6 +212,8 @@ export default function FrameMeter() {
   return (
     <div className="frame-meter-wrap">
       <button type="button" ref={ref} className="frame-meter" aria-label="Frame rate (tap for the audit)" onClick={() => setOpen((value) => !value)} />
+      {onQuests && <button type="button" className="frame-meter frame-meter--clouds" aria-expanded={clouds} onClick={() => setClouds((value) => !value)}>clouds</button>}
+      {onQuests && clouds && <CloudSettings />}
       {open && <Audit />}
     </div>
   );

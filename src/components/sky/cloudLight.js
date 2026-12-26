@@ -31,6 +31,7 @@ export const LIGHT_GLSL = `
 
 // `sunward(place, height)`: how much cloud there is from `near` metres off, on to the sun: far enough to
 // see past whole banks, in steps that lengthen.
+const glsl = (value) => (typeof value === 'number' ? value.toFixed(5) : value);
 export const sunwardGLSL = ({ near, dense }) => `
   float sunward(vec3 from, float height) {
     float deep = 0.0, t = ${near.toFixed(1)}, stride = 170.0;
@@ -42,7 +43,7 @@ export const sunwardGLSL = ({ near, dense }) => `
       t += stride;
       stride *= 1.34;
     }
-    return deep * ${dense.toFixed(5)};
+    return deep * ${glsl(dense)};
   }`;
 
 const vertexShader = `
@@ -51,7 +52,8 @@ const vertexShader = `
 
 // `field`: the clouds' GLSL, with `float banks(vec3 place, float height, bool fine)`, LOW and HIGH; it's
 // asked for a place about the viewer at the uniform `time`. `overhead`: whether the map of shade is wanted. `uniforms`: what that needs. `near`: how many
-// metres towards the sun are left out, for whoever asks to look at closely. `dense`: a metre of the thickest.
+// metres towards the sun are left out, for whoever asks to look at closely. `dense`: a metre of the
+// thickest, as a number or as GLSL.
 export function createCloudLight({ field, uniforms, near, dense, overhead = true }) {
   const block = new THREE.WebGL3DRenderTarget(across, across, tall, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
   Object.assign(block.texture, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
@@ -80,7 +82,7 @@ export function createCloudLight({ field, uniforms, near, dense, overhead = true
       float height = mix(LOW, HIGH, (float(k) + 0.5) / 14.0);
       sum += banks(vec3(ground.x, height, ground.y), height, false);
     }
-    gl_FragColor = vec4(1.0 - exp(-sum * (HIGH - LOW) / 14.0 * ${dense.toFixed(5)} * 0.45), 0.0, 0.0, 1.0);`, {});
+    gl_FragColor = vec4(1.0 - exp(-sum * (HIGH - LOW) / 14.0 * ${glsl(dense)} * 0.45), 0.0, 0.0, 1.0);`, {});
   const result = { sunBlock: { value: block.texture }, shadeMap: { value: shade.texture }, lightAge: { value: 0 } };
   const slices = tall + (overhead ? 1 : 0);
   let made = 0;
