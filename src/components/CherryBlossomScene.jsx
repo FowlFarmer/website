@@ -921,10 +921,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           yosemite.camera.updateMatrixWorld();
           if (flight) {
             const screens = pageScrollY() / viewportHeight;
-            const left = document.querySelector('.page-scroller');
-            const most = ((left?.scrollHeight ?? 0) - viewportHeight) / viewportHeight;
-            const end = flight.end.at;
-            flight.update(screens, Math.min(Math.max((screens - end) / Math.max(most - end, 1), 0), 1), look, Math.min(windDt, 0.05));
+            flight.update(screens, look, Math.min(windDt, 0.05));
           }
         } else {
           yosemiteGlow = 0;

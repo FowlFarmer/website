@@ -17,8 +17,14 @@ const HIM = new THREE.Vector3(-6, 2.04, -8); // where he sits, about the viewpoi
 // left). `over`: degrees above him. `x`, `y`: where he is on screen, -1 to 1. At 63 metres he's
 // 0.42 of the size he starts at.
 const END = { at: 1.9, off: 63, round: -28, over: 4.6, x: 0.66, y: -0.34 }; // `at`: screens scrolled
-// Then slowly on, over the rest of the page.
-const REST = { off: 70, round: -31, over: 4.2, x: 0.68, y: -0.30 };
+// Then on towards here, ever more slowly, however long the page is: it's always moving, and never arrives.
+// It sets off before END, as the first move slows, so that the camera never stops between the two.
+// (Lower on screen the further off he is: ten metres under him the cliff tapers away, and that mustn't show.)
+const REST = { from: 1.1, slow: 2.6, off: 78, round: -35, over: 4.0, x: 0.69, y: -0.43 }; // in screens: where it sets off, and how long before it's most of the way
+const onwards = (screens) => {
+  const on = Math.max(screens - REST.from, 0);
+  return 1 - Math.exp(-(on * on) / (on + 0.8) / REST.slow);
+};
 const FOLLOW = 5; // how quickly it follows the scroll
 const SWAY = { round: 2.5, over: 1.2 };
 
@@ -57,19 +63,17 @@ export function createYosemiteFlight({ kitsune, yosemite }) {
     end: END, rest: REST,
     // Off the page: the next visit starts from wherever it's scrolled to.
     reset: () => { followed = null; },
-    // After both cameras have been set as ever: `screens` scrolled, `share` of the page after the
-    // path's end (0 to 1), `look` the sway.
-    update: (screens, share, look, seconds) => {
-      const goal = { screens, share };
-      followed ??= goal;
+    // After both cameras have been set as ever: `screens` scrolled, `look` the sway.
+    update: (screens, look, seconds) => {
+      followed ??= screens;
       const ease = 1 - Math.exp(-seconds * FOLLOW);
-      followed = { screens: lerp(followed.screens, goal.screens, ease), share: lerp(followed.share, goal.share, ease) };
-      const gone = smoothstep(followed.screens, 0, flight.end.at);
+      followed = lerp(followed, screens, ease);
+      const gone = smoothstep(followed, 0, flight.end.at);
       const { camera } = kitsune;
       const far = yosemite.camera;
       const lens = Math.min(LENS, 2 * radToDeg(Math.atan(Math.tan(degToRad(WIDEST / 2)) / camera.aspect)));
       const [start, end, rest] = [told(camera, lens), flight.end, flight.rest].map(logged);
-      const drift = followed.share * followed.share * (3 - 2 * followed.share);
+      const drift = onwards(followed);
       const pose = Object.fromEntries(KEYS.map((key) => [key, lerp(start[key], end[key], gone) + (rest[key] - end[key]) * drift]));
       pose.round -= look.x * SWAY.round * gone;
       pose.over += look.y * SWAY.over * gone;
