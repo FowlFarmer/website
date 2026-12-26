@@ -107,11 +107,20 @@ body {
   pointer-events: none;
 }
 
+/* While the quests page's camera flies back from him (scene/yosemiteFlight.js), a stretch of page
+   with nothing over the view. */
+html[data-yosemite-flight] .archon-quests {
+  margin-bottom: 110vh;
+}
+
 .blossom-atmosphere {
   position: fixed;
   inset: 0;
   z-index: 1;
   pointer-events: none;
+  /* It suits Fuji's dusk, but greys Yosemite's blue sky: most of it goes as that fades in
+     (CherryBlossomScene.jsx). */
+  opacity: calc(1 - 0.85 * var(--yosemite-shown, 0));
   background:
     linear-gradient(90deg, rgba(30, 36, 35, 0.38), transparent 38%, rgba(65, 44, 50, 0.08)),
     linear-gradient(180deg, rgba(255, 232, 236, 0.06), transparent 58%),

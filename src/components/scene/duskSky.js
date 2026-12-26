@@ -120,7 +120,8 @@ export function createDuskSky(cloudMap, { small = false } = {}) {
     // How much of the sky that takes in, with a little to spare: the clouds are worked out no further.
     const edges = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => corner.set(x, y, 0.5).unproject(camera).sub(eye.setFromMatrixPosition(camera.matrixWorld)).normalize().clone()));
     const bearings = edges.map((d) => THREE.MathUtils.radToDeg(Math.atan2(d.x, -d.z)));
-    clouds.see(Math.min(...bearings) - 2, Math.max(...bearings) + 2, THREE.MathUtils.radToDeg(Math.asin(Math.max(...edges.map((d) => d.y)))) + 2);
+    // The mountain's own is no higher than this, wherever the view looks.
+    clouds.see(Math.min(...bearings) - 2, Math.max(...bearings) + 2, 10);
   };
   return {
     mesh,

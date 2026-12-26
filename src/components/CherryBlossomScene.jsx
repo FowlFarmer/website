@@ -31,6 +31,10 @@ import { REFLECTED_LAYER } from './scene/lotSurface.js';
 import { createSceneEditor } from './scene/sceneEditor.js';
 import { loadKitsuneStage } from './scene/kitsuneLoad.js';
 import { kitsuneViewOf } from './scene/kitsuneView.js';
+import { createJourney } from './scene/journey.js';
+import { createYosemiteBackdrop } from './scene/yosemiteBackdrop.js';
+import { yosemiteUrls } from './scene/yosemiteFiles.js';
+import { createYosemiteFlight } from './scene/yosemiteFlight.js';
 import SceneVectorInput from './scene/SceneVectorInput.jsx';
 
 const SCENE_EDITOR_ENABLED =
@@ -43,6 +47,9 @@ const TailLightTuner = lazy(() => import('./experience/TailLightTuner.jsx'));
 // or crossing the phone/desktop breakpoint) reuses them instead of fetching them again, and a
 // download still going when the first load gave up (SceneBackground.jsx) finishes into it.
 THREE.Cache.enabled = true;
+
+// Yosemite's view while there's no kitsune to share a camera with.
+const STILL_LOOK = { across: 0, up: 0, x: 0, y: 0 };
 
 export default function CherryBlossomScene({ onLowPerformance, onReady }) {
   const captureMode = import.meta.env.DEV && new URLSearchParams(window.location.search).has('sceneCapture');
@@ -351,7 +358,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     };
     const textureLoader = new THREE.TextureLoader();
     // The kitsune downloads alongside (it's set up as it arrives: loadKitsune, below).
-    Promise.resolve().then(() => { if (!disposed) loadKitsune(); });
+    Promise.resolve().then(() => { if (!disposed) { loadKitsune(); loadYosemite(); } });
     const loadTexture = (url) => fromDownloads(url).then(() => textureLoader.loadAsync(url));
     Promise.all([
       Promise.all([sceneFile(files.terrain), loadTexture(files.relief), loadTexture(files.clouds)]),
@@ -399,7 +406,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // drawn on screen (CSS pixels, from the bottom left), or null when they weren't.
     let modelBox = null;
     let modelsDrawn = null;
-    let modelFade = null;
     const modelRay = new THREE.Raycaster();
     const modelRayLocal = new THREE.Ray();
     const lawsonHit = (event) => {
@@ -441,21 +447,59 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       onReady: () => { kitsuneReady = true; },
       onFailed: () => { kitsuneFailed = true; },
     });
-    // The fades, 0 to 1: the store and rider, and the kitsune. One fades out before the other fades
-    // in. They start where the page wants them, once the scene is up.
+    // The quests page's own backdrop, the view from Yosemite Point (scene/yosemiteBackdrop.js): it
+    // fades in over the photo as the store fades out. Without it, the photo stays.
+    let yosemite = null;
+    let yosemiteFade = null;
+    let yosemiteSettled = false;
+    let yosemiteGlow = 0;
+    // The camera backs away from him as the page scrolls (scene/yosemiteFlight.js).
+    const canFly = !mobileLayout && !reduceMotion;
+    let flight = null;
+    let yosemiteStyled = 0; // how much of it the page's own tint knows of (.blossom-atmosphere)
+    const loadYosemite = async () => {
+      const urls = yosemiteUrls(mobileLayout);
+      try {
+        const textures = new THREE.TextureLoader();
+        const [terrain, light, sunset] = await Promise.all([
+          fromDownloads(urls.terrain).then(() => loader.loadAsync(urls.terrain)),
+          fromDownloads(urls.light).then(() => textures.loadAsync(urls.light)),
+          fromDownloads(urls.sunset).then(() => textures.loadAsync(urls.sunset)),
+        ]);
+        const built = createYosemiteBackdrop({ terrain, light, sunset, anisotropy: maxAnisotropy, mobile: mobileLayout });
+        if (disposed) {
+          built.dispose();
+          return;
+        }
+        built.setAspect(viewportWidth / viewportHeight);
+        await compiled(renderer.compileAsync(built.scene, built.camera), 'Yosemite shaders');
+        await built.prepare(renderer, () => disposed);
+        if (disposed) {
+          built.dispose();
+          return;
+        }
+        built.textures.forEach((texture) => renderer.initTexture(texture));
+        yosemite = built;
+        if (import.meta.env.DEV && window.__cherryScene) window.__cherryScene.yosemite = yosemite;
+      } catch (error) {
+        if (!disposed) console.error('Unable to load the Yosemite backdrop.', error);
+      } finally {
+        yosemiteSettled = true;
+      }
+    };
+    // From one place to the other (scene/journey.js). It starts where the page wants it, once the scene is up.
+    const journey = createJourney();
+    const yosemiteAlpha = () => (yosemite ? journey.view.away : 0);
     let modelsAlpha = 1;
     let kitsuneAlpha = 0;
     let fadesStarted = false;
-    const approach = (value, target, step) => (value < target ? Math.min(target, value + step) : Math.max(target, value - step));
     const updateFades = (seconds) => {
       const wantKitsune = experienceStage.show === 'kitsune' && experienceStage.supported;
-      if (!fadesStarted) {
-        fadesStarted = true;
-        modelsAlpha = wantKitsune ? 0 : 1;
-      }
-      const step = (seconds * 1000) / FADE_MS;
-      modelsAlpha = approach(modelsAlpha, wantKitsune || kitsuneAlpha > 0 || !modelsReady ? 0 : 1, step);
-      kitsuneAlpha = approach(kitsuneAlpha, wantKitsune && kitsuneReady && modelsAlpha === 0 ? 1 : 0, step);
+      const stopped = import.meta.env.DEV ? window.__cherryScene?.along : undefined; // held partway, for tests
+      const go = stopped !== undefined ? journey.set(stopped) : !fadesStarted ? journey.set(wantKitsune ? 1 : 0) : journey.step(seconds, wantKitsune, yosemiteSettled && (kitsuneReady || kitsuneFailed), reduceMotion);
+      fadesStarted = true;
+      modelsAlpha = modelsReady ? go.home : 0;
+      kitsuneAlpha = kitsuneReady ? go.guest : 0;
       setKitsuneShown(kitsuneAlpha > 0);
     };
     // Once everything is loaded, a few frames drawn behind the loading screen in every state the
@@ -467,18 +511,21 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const warmUp = () => {
       if (warmFrame >= 4) return;
       if (warmFrame < 0) {
-        if (!modelsReady || !(kitsuneReady || kitsuneFailed) || mount.dataset.sceneLoaded !== 'true') return;
+        if (!modelsReady || !(kitsuneReady || kitsuneFailed) || !yosemiteSettled || mount.dataset.sceneLoaded !== 'true') return;
         warmFrame = 0;
       }
       warmFrame += 1;
       const wantKitsune = experienceStage.show === 'kitsune' && kitsuneReady;
       if (warmFrame === 1) {
+        journey.set(0);
         modelsAlpha = 1;
         kitsuneAlpha = kitsuneReady ? 1 : 0;
       } else if (warmFrame === 2) {
-        modelsAlpha = 0.5;
+        journey.set(0.5);
+        modelsAlpha = 1;
         kitsuneAlpha = kitsuneReady ? 0.5 : 0;
       } else {
+        journey.set(wantKitsune ? 1 : 0);
         modelsAlpha = wantKitsune ? 0 : 1;
         kitsuneAlpha = wantKitsune ? 1 : 0;
       }
@@ -495,7 +542,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const kitsuneShown = () => kitsune && kitsuneAlpha > 0;
     // Where his view sits (scene/kitsuneView.js).
     const kitsuneView = (width, height) => kitsuneViewOf({
-      width, height, mobile: mobileLayout, viewportHeight, safeViewportHeight, scale: experienceStage.scale,
+      width, height, mobile: mobileLayout, viewportHeight, safeViewportHeight, scale: flight ? 1 : experienceStage.scale,
     });
     // The kitsune's view at full size, which his camera and glow are sized to.
     const kitsuneFrame = () => {
@@ -665,6 +712,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       updateModelAnchor();
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      yosemite?.setAspect(camera.aspect);
       petalField.material.uniforms.uAspect.value = camera.aspect;
       petalField.material.uniforms.uTanHalfFov.value = Math.tan(
         THREE.MathUtils.degToRad(camera.fov / 2),
@@ -759,6 +807,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         -view.x - margin, -(viewportHeight - view.y - view.height) - margin,
         viewportWidth + margin * 2, viewportHeight + margin * 2,
       );
+      worldCamera.rotateX(journey.view.rise);
       worldCamera.updateMatrixWorld();
     };
     // The mountain and the sky.
@@ -815,7 +864,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         }
         placeCamera(motionTime);
       }
-      petalField.material.uniforms.uTime.value = motionTime;
+      petalField.material.uniforms.uTime.value = motionTime + journey.view.blown;
       petalField.material.uniforms.uAspect.value = camera.aspect;
       petalField.material.uniforms.uTanHalfFov.value = Math.tan(
         THREE.MathUtils.degToRad(camera.fov / 2),
@@ -827,6 +876,48 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         camera.layers.enableAll();
         renderer.render(scene, camera);
       } else {
+        const yosemiteShown = yosemiteAlpha();
+        if (yosemiteShown !== yosemiteStyled) {
+          yosemiteStyled = yosemiteShown;
+          document.documentElement.style.setProperty('--yosemite-shown', yosemiteShown.toFixed(3));
+        }
+        if (yosemiteShown > 0) {
+          // The alpenglow deepens over the first seconds on the page.
+          if (kitsuneAlpha > 0) yosemiteGlow = Math.min(1, yosemiteGlow + Math.min(windDt, 0.05) / 7);
+          // The camera on the ledge turns, and the mountains with it. The phone's slow yaw stands in
+          // for the pointer.
+          const swayX = mobileLayout ? (reduceMotion ? 0 : Math.sin((motionTime * Math.PI * 2) / MOBILE_YAW_PERIOD)) : reduceMotion ? 0 : pointer.x;
+          let look = STILL_LOOK;
+          let lens = 1;
+          if (kitsune) {
+            if (mobileLayout || reduceMotion) kitsune.setSway(swayX, mobileLayout ? -scrollPitch : 0);
+            look = kitsune.turnCamera(Math.min(windDt, 0.05));
+            lens = (kitsune.camera.projectionMatrix.elements[5] * kitsuneFrame().height) / (yosemite.camera.projectionMatrix.elements[5] * viewportHeight);
+          }
+          if (canFly && kitsune && !flight) {
+            flight = createYosemiteFlight({ kitsune, yosemite });
+            // The page leaves room for it (App.css).
+            document.documentElement.dataset.yosemiteFlight = '';
+            if (import.meta.env.DEV) window.__flight = flight;
+          }
+          if (flight) {
+            kitsune.setAspect(viewportWidth / viewportHeight);
+            yosemite.setAspect(viewportWidth / viewportHeight);
+          }
+          yosemite.update(renderer, look, lens, motionTime, reduceMotion ? 1 : yosemiteGlow);
+          yosemite.camera.rotateX(journey.view.drop);
+          yosemite.camera.updateMatrixWorld();
+          if (flight) {
+            const screens = pageScrollY() / viewportHeight;
+            const left = document.querySelector('.page-scroller');
+            const most = ((left?.scrollHeight ?? 0) - viewportHeight) / viewportHeight;
+            const end = flight.end.at;
+            flight.update(screens, Math.min(Math.max((screens - end) / Math.max(most - end, 1), 0), 1), look, Math.min(windDt, 0.05));
+          }
+        } else {
+          yosemiteGlow = 0;
+          flight?.reset();
+        }
         // The store is framed with the authored camera and aspect in a viewport whose bottom-right
         // corner is pinned to the screen's, so the editor's framing and crop are reproduced exactly
         // and only scale down. That view, extended past its frame to the whole screen, draws the
@@ -847,11 +938,13 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         modelCamera.copy(camera);
         modelCamera.aspect = referenceAspect;
         modelCamera.updateProjectionMatrix();
-        const drawStreet = modelsReady && modelsAlpha > 0 && !auditOff('store');
+        // Not once the view's lifted clear of it.
+        const drawHome = yosemiteShown < 1;
+        const drawStreet = modelsReady && drawHome && journey.view.rise < 0.52 && !auditOff('store');
         // The store and rider, faded out while the kitsune shows. Clickable while mostly there.
-        modelsDrawn = modelsReady && modelsAlpha > 0.5 ? view : null;
+        modelsDrawn = modelsReady && modelsAlpha > 0.5 && !journey.view.moving ? view : null;
         const background = scene.background;
-        duskSky?.update(renderer, motionTime);
+        if (drawHome) duskSky?.update(renderer, motionTime);
         street?.setTime(motionTime);
         if (drawStreet) {
           profiler.begin('reflections');
@@ -863,7 +956,8 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         }
         aimWorld(view, 20, 9000);
         profiler.begin('sky');
-        drawWorld(motionTime);
+        if (drawHome) drawWorld(motionTime);
+        else renderer.render(yosemite.scene, yosemite.camera);
         profiler.end('sky');
         scene.background = null;
         renderer.autoClear = false;
@@ -875,25 +969,24 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         fullView.height = viewportHeight;
         if (!drawStreet) {
           // Still compiling (or not loaded): nothing to draw yet.
-        } else if (modelsAlpha >= 1) {
-          renderer.render(scene, worldCamera);
-        } else {
-          modelFade ??= createFadeLayer(renderer);
-          modelFade.render(scene, worldCamera, fullView, modelsAlpha);
-        }
+        } else renderer.render(scene, worldCamera);
         profiler.end('store & rider');
+        if (drawHome && yosemiteShown > 0) {
+          yosemiteFade ??= createFadeLayer(renderer, { finished: true });
+          yosemiteFade.render(yosemite.scene, yosemite.camera, fullView, yosemiteShown);
+        }
         renderer.autoClear = false;
         if (kitsuneShown() && !auditOff('kitsune')) {
           if (!experienceStage.hover) kitsune.clearHover();
           // The role card's cycling tail lights up and fades out over its turn.
           kitsune.setHighlight(experienceStage.cycleTail, cycleGlow(now));
           profiler.begin('kitsune: tails physics');
-          kitsune.update(Math.min(windDt, 0.05), now);
+          kitsune.update(Math.min(windDt, 0.05), now, { turned: yosemiteShown > 0 });
           chimes?.update(kitsune, kitsuneAlpha, Math.min(windDt, 0.05));
           profiler.end('kitsune: tails physics');
           const shown = kitsuneView(viewportWidth, viewportHeight);
           profiler.begin('kitsune: draw & glow');
-          kitsuneGlow.render(shown.x, shown.y, shown.width, shown.height, kitsuneAlpha);
+          kitsuneGlow.render(shown.x, shown.y - Math.round(viewportHeight * 0.7 * journey.view.sink), shown.width, shown.height, kitsuneAlpha);
           profiler.end('kitsune: draw & glow');
         }
         // The tails' chimes fade out as soon as the page heads off the quests page, and back in on return.
@@ -901,8 +994,12 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         renderer.setViewport(0, 0, viewportWidth, viewportHeight);
         renderer.clearDepth();
         camera.layers.set(2);
+        camera.rotateX(journey.view.rise * 0.7);
+        camera.updateMatrixWorld();
         profiler.begin('falling petals');
-        if (!auditOff('petals')) renderer.render(scene, camera);
+        // No blossoms over Yosemite: they go as it comes.
+        petalField.material.uniforms.uOpacity.value = 1 - yosemiteShown;
+        if (!auditOff('petals') && yosemiteShown < 1) renderer.render(scene, camera);
         profiler.end('falling petals');
         scene.background = background;
         if (import.meta.env.DEV) {
@@ -935,9 +1032,12 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     return () => {
       disposed = true;
       experienceStage.supported = false;
-      modelFade?.dispose();
       street?.dispose();
       duskSky?.dispose();
+      yosemiteFade?.dispose();
+      yosemite?.dispose();
+      document.documentElement.style.removeProperty('--yosemite-shown');
+      delete document.documentElement.dataset.yosemiteFlight;
       kitsuneGlow?.dispose();
       kitsune?.dispose();
       chimes?.dispose();

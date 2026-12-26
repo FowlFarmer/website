@@ -268,13 +268,25 @@ export function createGlowLayer(renderer, scene, camera) {
     depthWrite: false,
     blending: THREE.NoBlending,
   }));
+  // He's drawn with smoothed edges into a buffer of his own, then copied on once: the bloom's many
+  // passes over a smoothed buffer cost as much again as the rest of the frame.
+  const smooth = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  const copy = new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { tDrawn: { value: smooth.texture } },
+    vertexShader: QUAD_VERTEX,
+    fragmentShader: 'uniform sampler2D tDrawn; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDrawn, vUv); }',
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    blending: THREE.NoBlending,
+  }));
   // The backdrop, then the kitsune over it, into the composer's buffer.
   const scenePass = new Pass();
   scenePass.needsSwap = false;
   scenePass.render = (_renderer, _writeBuffer, readBuffer) => {
     const background = scene.background;
     scene.background = null;
-    renderer.setRenderTarget(readBuffer);
+    renderer.setRenderTarget(smooth);
     renderer.setClearColor(0x000000, 0);
     renderer.clear(true, true, true);
     if (withBackdrop) backdrop.render(renderer);
@@ -283,6 +295,8 @@ export function createGlowLayer(renderer, scene, camera) {
     renderer.render(scene, camera);
     renderer.autoClear = autoClear;
     scene.background = background;
+    renderer.setRenderTarget(readBuffer);
+    copy.render(renderer);
   };
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
   composer.renderToScreen = false;
@@ -339,6 +353,13 @@ export function createGlowLayer(renderer, scene, camera) {
     setSize: (width, height, scale = 1) => {
       composer.setPixelRatio(renderer.getPixelRatio() * scale);
       composer.setSize(width, height);
+      // A dense screen's pixels are half the size, so half the samples smooth them as well.
+      const samples = composer._pixelRatio > 1.5 ? 2 : 4;
+      if (smooth.samples !== samples) {
+        smooth.dispose();
+        smooth.samples = samples;
+      }
+      smooth.setSize(composer.readBuffer.width, composer.readBuffer.height);
     },
     // Fully transparent, so nothing shows; the caller restores its viewport afterwards.
     warm: () => render(0, 0, 1, 1, 0),
@@ -354,7 +375,7 @@ export function createGlowLayer(renderer, scene, camera) {
       };
       const target = renderer.getRenderTarget();
       renderer.setRenderTarget(composer.readBuffer);
-      const buffers = renderer.compileAsync(sceneOf([backdrop.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial]), camera);
+      const buffers = renderer.compileAsync(sceneOf([backdrop.material, copy.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial]), camera);
       renderer.setRenderTarget(null);
       const screenPass = renderer.compileAsync(sceneOf([output.material]), camera);
       renderer.setRenderTarget(target);
@@ -367,8 +388,9 @@ export function createGlowLayer(renderer, scene, camera) {
     },
     dispose: () => {
       composer.dispose();
+      smooth.dispose();
       behind?.dispose();
-      for (const quad of [backdrop, output]) {
+      for (const quad of [backdrop, copy, output]) {
         quad.material.dispose();
         quad.dispose();
       }
