@@ -17,68 +17,64 @@ export const DEFAULT_SCENE_POSE = {
     position: [-2.632, 8.496, 31.296],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],
-    target: [-11.179, 15.989, -1.807],
+    target: [-11.179, 14.15, -1.807],
     fov: 32,
   },
   focus: {
-    position: [-11.179, 15.989, -1.807],
+    position: [-11.179, 14.15, -1.807],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],
-    target: [-11.179, 15.989, -1.807],
+    target: [-11.179, 14.15, -1.807],
     fov: 32,
   },
+  // The mountain is modelled around the eye that sees it, so it stands where the camera does.
   backdrop: {
-    position: [-15.528, 23.785, -24.933],
-    rotation: [0, 12, 0],
-    scale: [0.08, 0.08, 0],
-    target: [-11.179, 15.989, -1.807],
+    position: [-2.632, 8.496, 31.296],
+    rotation: [0, -2.6, 0],
+    scale: [1, 1, 1],
+    target: [-11.179, 14.15, -1.807],
     fov: 32,
   },
   store: {
     position: [-0.9, 6.468, -1.8],
     rotation: [0, 1.146, 0],
     scale: [13, 13, 13],
-    target: [-11.179, 15.989, -1.807],
+    target: [-11.179, 14.15, -1.807],
     fov: 32,
   },
+  // Where the baked light has him (bake_lawson_dusk.py): move him and it needs baking again.
   rider: {
-    position: [-3.588, 7.56, 5.788],
+    position: [-3.32, 7.045, 10.45],
     rotation: [0, -70.125, 0],
-    scale: [1.5, 1.5, 1.5],
-    target: [-11.179, 15.989, -1.807],
+    scale: [1.18, 1.18, 1.18],
+    target: [-11.179, 14.15, -1.807],
     fov: 32,
   },
-  fogDensity: 0,
+  fogDensity: 0.0075,
   backdropFogDensity: 0,
 };
 export const OBJECT_LABELS = {
   camera: 'Camera',
   focus: 'Parallax focal point',
-  backdrop: 'Mount Fuji backdrop',
+  backdrop: 'Mount Fuji',
   store: 'Convenience store',
   rider: 'Bicycle rider',
 };
 export const TAB_LABELS = {
   camera: 'Camera',
   focus: 'Focus',
-  backdrop: 'Backdrop',
+  backdrop: 'Fuji',
   store: 'Store',
   rider: 'Rider',
 };
-export const POSE_STORAGE_KEY = 'convenience-store-scene-pose-v5';
+export const POSE_STORAGE_KEY = 'convenience-store-scene-pose-v6';
 export const PARALLAX_CAMERA_SWAY = { x: 0.78, y: 0.27, bob: 0.035 };
 export const PARALLAX_FOCUS_SWAY = { x: 0.33, y: 0.18 };
 // One full left-right-left cycle. Amplitude 1 matches the farthest desktop mouse.
 export const MOBILE_YAW_PERIOD = 16;
-// Keep the lower 65% of the portrait photo: raise Fuji by trimming sky only.
-export const MOBILE_PHOTO_HEIGHT = 0.65;
 // A firm flick (~1600 px/s) reaches the same pitch as a mouse at the screen edge.
 export const MOBILE_PITCH_SPEED = 1600;
 export const MOBILE_PITCH_SETTLE_MS = 70;
-export const BACKDROP_COVER_OVERSCAN = 1.045;
-export const BACKDROP_COVER_MAX_SCALE = 256;
-export const BACKDROP_COVER_POINTER_STEPS = [-1, 0, 1];
-export const BACKDROP_COVER_BOB_STEPS = [-1, 0, 1];
 // Desktop renders at up to 1.5 pixels per CSS pixel: full Retina (2) cost roughly twice the GPU
 // time in every layer (measured with the frame meter's audit) for a barely visible difference.
 export const DESKTOP_PIXEL_RATIO_CAP = 1.5;

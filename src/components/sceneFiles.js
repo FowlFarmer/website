@@ -10,13 +10,24 @@ import { KITSUNE_URLS } from './experience/kitsuneFiles.js';
 
 // Each file's size, for the totals until the server says (its Content-Length).
 const EXPECTED_BYTES = {
-  '/images/scene/fuji_hd.jpg': 281284,
-  '/images/scene/fuji-mobile.jpg': 92597,
-  '/models/lawson/lawson-mobile.glb': 1242156,
+  '/models/fuji/terrain.bin': 296520,
+  '/models/fuji/relief.webp': 407144,
+  '/models/fuji/relief-mobile.webp': 151452,
+  '/models/fuji/sky.webp': 129104,
+  '/models/fuji/sky-mobile.webp': 38724,
+  '/models/fuji/dusk-environment.hdr': 131121,
+  '/models/lawson/lawson-dusk.glb': 667168,
+  '/models/lawson/town.webp': 853144,
+  '/models/lawson/town-mobile.webp': 305926,
+  '/models/lawson/rider-light.bin': 123120,
+  '/models/lawson/lot.webp': 83396,
+  '/models/lawson/edge.webp': 208822,
+  '/models/lawson/shade.webp': 49904,
+  '/models/lawson/asphalt-color.webp': 289312,
+  '/models/lawson/asphalt-detail.webp': 254650,
   '/models/cherry-blossom/bicycle-rider-512.glb': 519936,
   '/models/cherry-blossom/bicycle-rider-low.glb': 748268,
   '/models/cherry-blossom/bicycle-rider-mobile.glb': 958588,
-  '/models/lawson/dawn-environment.hdr': 371346,
   '/models/kitsune/keria.glb': 2107476,
   '/models/kitsune/tail.glb': 29504,
   '/models/kitsune/cliff.glb': 1255212,
@@ -27,20 +38,33 @@ const EXPECTED_BYTES = {
 };
 // Their names under the loading screen's percentage while they download.
 const STAGE_NAMES = [
-  [/fuji/, 'backdrop photo'], [/lawson-mobile/, 'store model'], [/bicycle-rider/, 'rider'], [/\.hdr$/, 'lighting'],
+  [/fuji\/(terrain|relief)/, 'mount fuji'], [/fuji\/sky/, 'sky'], [/\.hdr$/, 'lighting'],
+  [/lawson-dusk/, 'store model'], [/bicycle-rider|rider-light/, 'rider'], [/lawson\/town/, 'town'], [/lawson\//, 'car park'],
   [/blossoms\//, 'blossoms'], [/tail\.glb/, 'tail'], [/cliff/, 'cliff'], [/kitsune\//, 'kitsune'],
 ];
 // The downloads' share of the loading screen's percentage (against SCENE_PROGRESS_WEIGHT for the
 // setup after; bootLoader.js).
 export const DOWNLOAD_PROGRESS_WEIGHT = 6.5;
 
-// The files this layout needs: the backdrop photo, the store, rider and lighting, the kitsune.
-export function sceneFileUrls({ mobile, rider = '512' }) {
+// The files this layout needs: the mountain and sky, the store, rider and lighting, the kitsune.
+export const worldFileUrls = ({ mobile, rider = '512' }) => ({
+  terrain: '/models/fuji/terrain.bin',
+  relief: mobile ? '/models/fuji/relief-mobile.webp' : '/models/fuji/relief.webp',
+  clouds: mobile ? '/models/fuji/sky-mobile.webp' : '/models/fuji/sky.webp',
+  environment: '/models/fuji/dusk-environment.hdr',
+  store: '/models/lawson/lawson-dusk.glb',
+  rider: `/models/cherry-blossom/bicycle-rider-${rider}.glb`,
+  riderLight: '/models/lawson/rider-light.bin',
+  town: mobile ? '/models/lawson/town-mobile.webp' : '/models/lawson/town.webp',
+  lot: '/models/lawson/lot.webp',
+  shade: '/models/lawson/shade.webp',
+  edge: '/models/lawson/edge.webp',
+  asphaltColor: '/models/lawson/asphalt-color.webp',
+  asphaltDetail: '/models/lawson/asphalt-detail.webp',
+});
+export function sceneFileUrls(layout) {
   return [
-    mobile ? '/images/scene/fuji-mobile.jpg' : '/images/scene/fuji_hd.jpg',
-    '/models/lawson/lawson-mobile.glb',
-    `/models/cherry-blossom/bicycle-rider-${rider}.glb`,
-    '/models/lawson/dawn-environment.hdr',
+    ...Object.values(worldFileUrls(layout)),
     ...KITSUNE_URLS,
   ];
 }

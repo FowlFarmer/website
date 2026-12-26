@@ -1,5 +1,6 @@
 // Source stays outside public/: never overwrite the archival GLB or Blender file.
 // Usage: node scripts/assets/optimize-lawson.mjs /absolute/path/lawson.glb
+// The result is what bake_lawson_dusk.py lights and pack-lawson-dusk.mjs ships.
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { compactPrimitive, dedup, weld, prune, reorder } from '@gltf-transform/functions';
@@ -10,7 +11,7 @@ import path from 'node:path';
 
 const source = process.argv[2];
 if (!source) throw new Error('Pass the full-resolution lawson.glb source path.');
-const output = path.resolve('public/models/lawson/lawson-mobile.glb');
+const output = path.resolve('assets/store/originals/lawson-mobile.glb');
 if (path.resolve(source) === output) throw new Error('Source and output must differ.');
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });

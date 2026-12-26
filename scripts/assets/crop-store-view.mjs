@@ -1,6 +1,5 @@
-// Crop the Lawson scene's store and rider to what its camera can ever see, without touching the
-// precision of anything kept: vertices stay in exactly the formats they ship in (the store's
-// positions are full floats, as z-fighting between its sign layers needs; the rider's are 16-bit),
+// Crop the Lawson scene's rider to what its camera can ever see, without touching the
+// precision of anything kept: vertices stay in exactly the formats they ship in,
 // and the result is meshopt-compressed losslessly (no requantizing, no lossy filters). Textures are
 // left as they are.
 //
@@ -13,6 +12,10 @@
 //   - if its material is one-sided (the rider), its front faces at least one sample's camera, give
 //     or take FACING_BUFFER. Double-sided materials (all of the store's) keep both sides.
 // Each mesh's world placement is copied from the running scene; re-copy it if the pose changes.
+//
+// The numbers below are the pose the shipped rider was cropped for, from before the store was
+// relit; he still faces the camera the same way. Re-copy them before cropping again. (The store is
+// packed by pack-lawson-dusk.mjs now.)
 //
 // Reads the untouched models in assets/store/originals and writes public/models.
 //   node scripts/assets/crop-store-view.mjs --write   (without --write it only reports)
@@ -41,7 +44,6 @@ const PLACEMENTS = {
   rider: [0.249323, 0, 0.689687, 0, 0, 0.733369, 0, 0, -0.689687, 0, 0.249323, 0, -3.589634, 7.559427, 5.788812, 1],
 };
 const MODELS = [
-  { name: 'store', file: 'lawson-mobile.glb', output: 'public/models/lawson/lawson-mobile.glb' },
   { name: 'rider', file: 'bicycle-rider-mobile.glb', output: 'public/models/cherry-blossom/bicycle-rider-mobile.glb' },
 ];
 

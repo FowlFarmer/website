@@ -1,41 +1,96 @@
-# Lawson website asset
+# The Lawson under Mount Fuji: website assets
 
-`lawson-mobile.glb` is the web-only derivative of the photo-referenced Lawson.
-The archival files remain untouched at `/Users/theodore/Desktop/Lawson_ThreeJS/`:
+The home scene (`src/components/CherryBlossomScene.jsx`) is drawn in three.js by one camera: the sky
+and mountain, then the store's street, then the falling petals.
 
-- `lawson-source.blend`: editable full-detail Blender scene and packed textures.
-- `lawson.glb`: full-resolution interchange export.
-- `lawson-web.glb`: original detailed standalone preview export.
+| Files | What | Made by | Drawn by (`src/components/scene/`) |
+|---|---|---|---|
+| `../fuji/terrain.bin`, `relief*.webp` | Mount Fuji from real elevation data, with its low sun, shadows, open sky, and its snow and rock from a satellite | `scripts/assets/fetch-fuji-snow.py`, `bake-fuji-terrain.py` | `fujiTerrain.js` |
+| `../fuji/sky*.webp`, `dusk-environment.hdr` | Where a real dusk sky's clouds lay, which the 3D ones follow, and that sky for reflections | `scripts/assets/bake-dusk-sky.mjs` | `duskSky.js`, `duskClouds.js` |
+| `lawson-dusk.glb`, `rider-light.bin` | The store and its street, and the light on them and the rider | `scripts/blender/bake_lawson_dusk.py`, `scripts/assets/pack-lawson-dusk.mjs` | `lawsonStreet.js`, `bakedLight.js` |
+| `town*.webp` | The houses and trees behind and the inside of the shop, path-traced once from where the camera stands and stood up at their real distances | `scripts/blender/render_town.py`, `render_shop.py`, `scripts/assets/pack-lawson-town.mjs` | `lawsonTown.js` |
+| the same files | The cars, bicycles, poles, guards and notices on the tarmac, done the same way, and their shadows on it (in `lot.webp`) | `scripts/blender/render_forecourt.py`, `scripts/assets/draw-street-signs.py` | `lawsonTown.js` |
+| `edge.webp` | The road's edge, level as the real one's is: slotted drain, footway, old blocks, gratings, worn line; drawn into the ground | `scripts/assets/draw-road-edge.py` | `lotSurface.js` |
+| `lot.webp`, `shade.webp`, `asphalt-*.webp` | The car park's light and paint, the shadows everything casts on it, and its surface | the same two | `lotSurface.js` |
 
-Regenerate from the repository root:
+## The sky
+
+Three layers of cloud, each at its own height and in its own wind: a broken low sheet from 1,700 to
+2,500 m (`lowCloud.js`), the height of Fuji's fifth station, which the mountain stands up through and
+which runs on over the viewer's head; banks at about 6 km (`duskClouds.js`); and ice at about 10 km,
+in the same file. The lower two are marched in three dimensions into panoramas, a few rows a frame
+(`skyPanorama.js`). The haze between the viewer and the mountain is the sky's own (`airLeft` and
+`airGlow` in `duskSky.js`), so its foot fades toward what's behind it.
+
+## The light
+
+There are no three.js lights on the street. Blender's Cycles works out the light from the ceiling
+lamps, the signs and the dusk sky, bounces and soft shadows included, and it ships as a colour a
+vertex (and a picture for the ground). So moving the store, rider or props means baking again. The sky
+and the lamps bake apart, and `pack-lawson-dusk.mjs` balances them (`SKY`, `LAMPS`), so the mood
+changes without a new bake.
+
+The damp asphalt mirrors the street through a second, half-size drawing of it. The bloom round the
+lamps is three soft quads. Glass is alpha-blended: transmission re-renders the whole store every
+frame. Meshes are quantized over their own bounds, a third of a millimetre across the shop, which
+keeps the sign's thin layers from z-fighting.
+
+## Regenerating
 
 ```sh
-npm run optimize:lawson -- /absolute/path/to/lawson.glb
+WORK=/tmp/lawson && mkdir -p $WORK/bake
+python3 scripts/assets/fetch-fuji-snow.py $WORK/snow.npy                      # needs rasterio, pyproj, scipy
+python3 scripts/assets/bake-fuji-terrain.py <folder of terrarium tiles> $WORK/snow.npy   # and Pillow
+python3 scripts/assets/draw-shop-art.py NotoSansJP.ttf $WORK
+node scripts/assets/bake-dusk-sky.mjs belfast_sunset_puresky_8k.hdr
+node scripts/assets/pack-lawson-dusk.mjs --unpack $WORK
+blender -b --python-exit-code 1 -P scripts/blender/bake_lawson_dusk.py -- \
+  $WORK/store.glb $WORK/rider.glb public/models/fuji/dusk-environment.hdr $WORK/bake 128
+# The town: a few minutes. TREES holds Poly Haven's 1k .blend scans; TEXTURES its surfaces and props (Sources, below).
+SKY=public/models/fuji/dusk-environment.hdr; TOWN="blender -b --python-exit-code 1 -P scripts/blender/render_town.py --"
+$TOWN trees $SKY $WORK 32 $TREES/pine_tree_01.blend pine_tree_01_{a,b,c}_LOD0
+$TOWN trees $SKY $WORK 32 $TREES/fir_tree_01.blend fir_tree_01_{a,b,c}_LOD0
+$TOWN trees $SKY $WORK 32 $TREES/tree_small_02.blend tree_small_02_LOD0 tree_small_02_LOD0:bare
+$TOWN houses $SKY $WORK 28 $TEXTURES 4096
+$TOWN shop $SKY $WORK 24 $TEXTURES 2048 $WORK
+# What's on the tarmac. CARS holds the models (Sources): canter, fit, swift, carry and jimny.glb.
+# $WORK/rider.glb and $WORK/bake/store-dusk.glb are from above; TEXTURES needs each scan's _diffuse, _rough and _disp.
+mkdir -p $WORK/forecourt && python3 scripts/assets/draw-street-signs.py NotoSansJP.ttf $WORK
+python3 scripts/assets/draw-road-edge.py $TEXTURES NotoSansJP.ttf public/models/lawson/edge.webp      # needs numpy
+$TOWN forecourt $SKY $WORK/forecourt 40 $TEXTURES 4200 $WORK $CARS $WORK/bake
+node scripts/assets/pack-lawson-town.mjs $WORK $WORK $WORK/forecourt
+node scripts/assets/pack-lawson-dusk.mjs $WORK/bake <asphalt folder> $WORK $WORK/forecourt
 ```
 
-The optimizer splits small package labels from the shared poster atlas, resizes
-product tiles to 12x16 and poster tiles to 42x56, reduces surface maps to 256px,
-and preserves more resolution for the logo and standing banners. Tiny beveled
-package solids become closed boxes; their printed faces and all facade/sign
-geometry remain. Full float positions prevent z-fighting between sign layers.
-Meshopt compresses geometry; WebP compresses textures. The runtime requires the
-Three.js MeshoptDecoder.
+Then save new still backdrops from the dev server with `?sceneCapture` in the address, once at a
+desktop size and once at a phone's.
 
-The GLB keeps the source's physical glass materials, but the website renders them
-as alpha-blended glass: transmission re-renders the whole store into a texture every
-frame and halved the frame rate for no visible gain at background scale.
-The viewer's dawn HDR environment supplies reflections, with four interior lights
-and a softer exterior key light.
-There is no full-screen bloom or shadow map pass. The HDR is Poly Haven's
-Kiara 1 Dawn environment (CC0), shared with the original standalone viewer, halved to
-512x256 (`scripts/assets/downscale-hdr.mjs`, 1.44 MB to 0.36 MB): at the scene's 0.18
-environment strength the renders differ by under 0.2/255 on average.
-Touch devices use the low-power rendering path (1.1 pixel ratio cap, native antialiasing,
-30 fps cap); hidden tabs pause rendering. The original scene pose is retained by
-normalizing the model to the old building's local width, including saved poses.
-The previous separate sign overlay is removed because the model has its own.
+## Sources
 
-`optimization-report.json` records actual output dimensions and geometry counts.
-Validated in desktop and 390x844 browser viewports; this is not a physical iPhone
-GPU benchmark. The pre-existing bicycle rider and other website assets are not
-included in the Lawson model's size/triangle figures.
+- **Elevation:** AWS Open Data "Terrain Tiles" (terrarium, z13, x 7250-7256, y 3230-3236), whose data
+  for Japan comes from the Geospatial Information Authority of Japan.
+- **Snow and rock:** contains modified Copernicus Sentinel data 2022 (Sentinel-2, 12 April), free to use
+  with that credit; read from AWS Open Data.
+- **Sky:** Poly Haven, "Belfast Sunset (Pure Sky)", CC0.
+- **Asphalt:** Poly Haven, "asphalt_02", CC0.
+- **Trees:** Poly Haven scans "pine_tree_01", "fir_tree_01" and "tree_small_02", CC0.
+- **Houses and yards:** modelled in `render_town.py`, with Poly Haven's scans, all CC0. Surfaces (1k JPGs):
+  "worn_mossy_plasterwall", "worn_plaster_wall", "weathered_planks", "wood_planks_grey",
+  "worn_corrugated_iron", "corrugated_iron_02", "rusty_corrugated_iron", "rusty_painted_metal",
+  "rusty_metal_02", "rusty_metal_shutter" and "roof_07". Things (1k glTF, in `props/<name>/`):
+  "covered_car", "propane_tank", "plastic_crate_01" to "_03", "ladder_sectioned_01", "trashbag",
+  "metal_trash_can", "utility_box_01", "power_box_01", "plastic_monobloc_chair_01", "barrel_03",
+  "weed_plant_02", "nettle_plant", "cardboard_box_01", "old_tyre" and "planter_box_01".
+- **Vehicles**, from Sketchfab by way of the Objaverse collection, and shipped only as pictures: "Mitsubishi Fuso
+  Canter" (raedalmaharmah6), "Honda Fit" (topfrank2013), "Suzuki Swift" (CasacadeOperations), "Suzuki Carry
+  Minivan" (ProPolyModels), and a scan of a real "SUZUKI Jimny JA11" (higan69). All CC BY 4.0.
+- **The road's furniture:** modelled in `render_forecourt.py` after photographs of the real things (the power line
+  after Wikimedia Commons' "Distribution transformer in Japan" and "Utility poles in Japan", its heights after Tokyo
+  Electric's rules for sharing poles; the road's edge after its photographs of this very shop, "河口湖駅前店"), and surfaced with Poly
+  Haven's scans, CC0: "brushed_concrete", "concrete_layers", "blue_metal_plate",
+  "green_metal_rust", "rusty_metal_04", "rusty_metal_05", "weathered_pvc_tank" and "rubberized_track", each with its
+  height map; and its "hand_truck". The signs are drawn by `draw-street-signs.py` (Noto Sans JP); names and numbers made up.
+- **The shop's print:** banners, posters, packets and lettering are drawn by `draw-shop-art.py`, set in
+  Noto Sans JP (SIL Open Font License). LAWSON is its owner's trade mark.
+- **Store:** the photo-referenced Lawson in `assets/store/originals/lawson-mobile.glb`
+  (`optimization-report.json` describes it). The street around it is modelled in the bake script.

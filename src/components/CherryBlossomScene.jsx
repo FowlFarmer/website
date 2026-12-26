@@ -14,18 +14,20 @@ import {
 import { closeInspo, openInspo } from './lawsonStage.js';
 import { drawSceneMirrors } from './sceneMirror.jsx';
 import { SCENE_PROGRESS_WEIGHT, releaseLoader, reportProgress, setStage } from '../bootLoader.js';
-import { downloadSceneFiles, sceneFile, sceneFileUrls } from './sceneFiles.js';
+import { downloadSceneFiles, sceneFile, sceneFileUrls, worldFileUrls } from './sceneFiles.js';
 import { onPageScroll, pageScrollY } from './pageScroll.js';
 import {
   SHOW_FRAME_METER, auditOff, createFrameProfiler, markFrame, markLoad, onTuningChange, setTargetFps, tuning,
 } from './frameStats.js';
 import {
-  EMPTY_POSE, DEFAULT_FOG_DENSITY, DEFAULT_BACKDROP_FOG_DENSITY, DEFAULT_SCENE_POSE, OBJECT_LABELS, TAB_LABELS, POSE_STORAGE_KEY, PARALLAX_CAMERA_SWAY, PARALLAX_FOCUS_SWAY, MOBILE_YAW_PERIOD, MOBILE_PHOTO_HEIGHT, MOBILE_PITCH_SPEED, MOBILE_PITCH_SETTLE_MS, DESKTOP_PIXEL_RATIO_CAP, FRAME_SLACK_MS, FRAME_JUDGE_SETTLE_MS, FRAME_JUDGE_FRAMES, FRAME_LATE_SHARE, FRAME_CAP_KEY, SCROLL_SETTLE_MS, FADE_MS, LAYOUT_SETTLE_MS,
+  EMPTY_POSE, DEFAULT_FOG_DENSITY, DEFAULT_BACKDROP_FOG_DENSITY, DEFAULT_SCENE_POSE, OBJECT_LABELS, TAB_LABELS, POSE_STORAGE_KEY, PARALLAX_CAMERA_SWAY, PARALLAX_FOCUS_SWAY, MOBILE_YAW_PERIOD, MOBILE_PITCH_SPEED, MOBILE_PITCH_SETTLE_MS, DESKTOP_PIXEL_RATIO_CAP, FRAME_SLACK_MS, FRAME_JUDGE_SETTLE_MS, FRAME_JUDGE_FRAMES, FRAME_LATE_SHARE, FRAME_CAP_KEY, SCROLL_SETTLE_MS, FADE_MS, LAYOUT_SETTLE_MS,
 } from './scene/sceneConfig.js';
 import { createFadeLayer } from './scene/fadeLayer.js';
 import { createPetalField, seededRandom } from './scene/petalField.js';
-import { prepareMaterials, scaleAndGround } from './scene/modelPrep.js';
-import { createBackdropCover } from './scene/backdropCover.js';
+import { createDuskSky } from './scene/duskSky.js';
+import { createFujiTerrain } from './scene/fujiTerrain.js';
+import { createLawsonStreet } from './scene/lawsonStreet.js';
+import { REFLECTED_LAYER } from './scene/lotSurface.js';
 import { createSceneEditor } from './scene/sceneEditor.js';
 import { loadKitsuneStage } from './scene/kitsuneLoad.js';
 import { kitsuneViewOf } from './scene/kitsuneView.js';
@@ -108,6 +110,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // The files, downloaded by sceneFiles.js (already going if the page started them: SceneBackground.jsx),
     // each handed to three.js's file cache once in, for its loaders to take from there.
     const riderTextures = (SHOW_FRAME_METER && tuning.riderTextures) || '512';
+    const files = worldFileUrls({ mobile: mobileLayout, rider: riderTextures });
     downloadSceneFiles(sceneFileUrls({ mobile: mobileLayout, rider: riderTextures }));
     const fromDownloads = async (url) => {
       const data = await sceneFile(url);
@@ -128,18 +131,21 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const performanceMonitor = createScenePerformanceMonitor();
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xb9c5ce);
-    scene.fog = new THREE.FogExp2(0x777294, DEFAULT_FOG_DENSITY);
+    scene.fog = new THREE.FogExp2(0x6a4c68, DEFAULT_FOG_DENSITY);
 
     const camera = new THREE.PerspectiveCamera(
       43,
       mount.clientWidth / Math.max(mount.clientHeight, 1),
       0.1,
-      250,
+      9000,
     );
     camera.position.set(0, 2.6, 9.2);
     const baseCameraPosition = new THREE.Vector3(0, 2.6, 9.2);
     const baseCameraTarget = new THREE.Vector3(0, 1.88, -2.8);
     const modelCamera = new THREE.PerspectiveCamera();
+    // The same view as modelCamera's, carried on past its frame to the whole screen: one camera for
+    // the mountain, the sky and the store, so they keep their places together at every window shape.
+    const worldCamera = new THREE.PerspectiveCamera();
     let referenceAspect = 1.6;
     let modelBounds = { storeMinX: -1, storeMaxX: 1 };
     const parallaxFocalPoint = new THREE.Vector3();
@@ -190,31 +196,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     transformHelper.visible = false;
     scene.add(transformHelper);
 
-    // Lavender skylight and a low peach-pink key match the sunset photograph.
-    const hemisphere = new THREE.HemisphereLight(0xa4aee8, 0x44394e, 0.48);
-    scene.add(hemisphere);
-    const sun = new THREE.DirectionalLight(0xffa9b5, 1.1);
-    sun.position.set(14, 12, 6);
-    sun.target.position.set(-1, 8, 0);
-    scene.add(sun.target);
-    scene.add(sun);
-    const roseFill = new THREE.DirectionalLight(0x8c9ee9, 0.22);
-    roseFill.position.set(-10, 15, 4);
-    scene.add(roseFill);
-    [hemisphere, sun, roseFill].forEach((light) => light.layers.enable(1));
-
-    const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(26, 64),
-      new THREE.MeshStandardMaterial({
-        color: 0x384039,
-        roughness: 0.88,
-        metalness: 0.02,
-      }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.035;
-    scene.add(ground);
-
     // Half the petals they once were: tuned by eye against their GPU cost (the frame meter's audit).
     const petalField = createPetalField(random, lowPower ? 80 : 205);
     petalField.layers.set(2);
@@ -247,16 +228,9 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       rider: null,
     };
     const backdropFogUniform = { value: DEFAULT_BACKDROP_FOG_DENSITY };
-    const backdropFogColorUniform = { value: scene.fog.color };
-    let backdropPlane = null;
-    // Keeping the photo behind everything covering the screen (scene/backdropCover.js).
-    const backdropCover = createBackdropCover({
-      camera, baseCameraPosition, baseCameraTarget, ground, mobile: mobileLayout,
-      getBackdrop: () => editableObjects.backdrop,
-      getPlane: () => backdropPlane,
-    });
-    const updateBackdropCover = backdropCover.update;
-    const frameMobileBackdrop = backdropCover.frameMobile;
+    let duskSky = null;
+    let fuji = null;
+    let street = null;
 
     // The scene editor (dev and preview): poses read, applied, saved; the transform handles
     // (scene/sceneEditor.js).
@@ -289,11 +263,11 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let environmentTarget;
     const loadEnvironment = () => new Promise((resolve) => {
       const pmrem = new THREE.PMREMGenerator(renderer);
-      fromDownloads('/models/lawson/dawn-environment.hdr').then(() => new HDRLoader().load('/models/lawson/dawn-environment.hdr', (hdr) => {
+      fromDownloads(files.environment).then(() => new HDRLoader().load(files.environment, (hdr) => {
         if (!disposed) {
           environmentTarget = pmrem.fromEquirectangular(hdr);
           scene.environment = environmentTarget.texture;
-          scene.environmentIntensity = 0.18;
+          scene.environmentIntensity = 0.9;
         }
         hdr.dispose();
         pmrem.dispose();
@@ -313,7 +287,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // The rider with 512px textures everywhere: he's drawn under ~300px tall even on a big screen,
     // and the 2048px ones took ~64 MB of GPU memory (the 2048 and 1024px versions stay, to compare
     // in the frame meter's render settings).
-    const loadModelAssets = () => Promise.all(['/models/lawson/lawson-mobile.glb', `/models/cherry-blossom/bicycle-rider-${riderTextures}.glb`]
+    const loadModelAssets = () => Promise.all([files.store, files.rider]
       .map((url) => fromDownloads(url).then(() => loader.loadAsync(url))));
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     // The scene's saved framing: the default, then any pose saved from the editor.
@@ -352,150 +326,63 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       compileCamera.layers.set(1);
       return compiled(renderer.compileAsync(modelGroup, compileCamera, scene), 'Store shaders');
     };
-    // The store and the rider, with the store's lights.
-    const setupModels = ([storeAsset, riderAsset]) => {
-      // Normalize to the previous asset's local width so existing saved poses
-      // keep their scale and framing. The detailed model includes its own sign.
-      const building = storeAsset.scene;
-      const bounds = new THREE.Box3().setFromObject(building);
-      const size = bounds.getSize(new THREE.Vector3());
-      const center = bounds.getCenter(new THREE.Vector3());
-      const scale = 0.98618 / size.x;
-      building.scale.setScalar(scale);
-      building.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
-      const store = new THREE.Group();
-      store.add(building);
-      prepareMaterials(store, lowPower ? 2 : Math.min(maxAnisotropy, 4));
-      store.traverse((object) => {
-        if (!object.isMesh) return;
-        const material = object.material;
-        // Printed surfaces should pick up scene lighting rather than glow.
-        if (/Printed Japanese|Small product labels|Photo reference|Interior ivory|Refrigerator/.test(material.name)) {
-          material.emissiveIntensity = 0.3;
-        }
-        if (material.name === 'Lightbox opal white') {
-          material.emissive.setRGB(0.58, 0.48, 0.52);
-        }
-        if (material.name === 'Fluorescent diffusers') {
-          material.emissive.setRGB(1, 0.88, 0.84);
-        }
-        // Physical transmission re-renders the whole store into a texture
-        // every frame and halved the frame rate. Alpha-blended glass with
-        // the same environment reflections reads the same at this scale.
-        if (material.transmission > 0) {
-          const frosted = material.name === 'Frosted lower panels';
-          material.transmission = 0;
-          material.roughness = frosted ? 0.52 : 0.045;
-          material.envMapIntensity = 0.7;
-          material.transparent = true;
-          material.opacity = frosted ? 0.78 : 0.24;
-        }
-        if (material.transparent) {
-          material.depthWrite = false;
-          object.renderOrder = 1;
-        }
+    // The store, its street and the rider (scene/lawsonStreet.js).
+    const setupModels = ([storeAsset, riderAsset], maps, riderLight) => {
+      street = createLawsonStreet({
+        renderer, storeAsset, riderAsset, riderLight, maps,
+        anisotropy: lowPower ? 4 : Math.min(maxAnisotropy, 8),
+        reflections: true,
       });
-      modelGroup.add(store);
-      editableObjects.store = store;
-      // Lights follow the building's editable pose. Convert their positions
-      // from source metres into the normalized store's local coordinates.
-      const lightScale = scale * DEFAULT_SCENE_POSE.store.scale[0];
-      for (const x of [-4.5, 4.5]) {
-        for (const z of [2, -2.8]) {
-          const light = new THREE.PointLight(0xffe6df, 16 * lightScale ** 2, 12 * lightScale, 2);
-          light.position.set((x - center.x) * scale, (3.1 - bounds.min.y) * scale, (z - center.z) * scale);
-          store.add(light);
-        }
-      }
-
-      const rider = riderAsset.scene;
-      scaleAndGround(rider, 3.25);
-      rider.position.set(2.85, -0.015, 1.45);
-      rider.rotation.y = -Math.PI / 2 + 0.12;
-      prepareMaterials(rider, maxAnisotropy);
-      modelGroup.add(rider);
-      editableObjects.rider = rider;
-      modelGroup.traverse((object) => object.layers.set(1));
+      modelGroup.add(street.store, street.rider);
+      editableObjects.store = street.store;
+      editableObjects.rider = street.rider;
+      modelGroup.traverse((object) => {
+        const reflected = object.layers.isEnabled(REFLECTED_LAYER);
+        object.layers.set(1);
+        if (reflected) object.layers.enable(REFLECTED_LAYER);
+      });
+    };
+    // The sky and Mount Fuji, behind everything on every page.
+    const setupWorld = (buffer, relief, clouds) => {
+      duskSky = createDuskSky(clouds, { small: lowPower });
+      fuji = createFujiTerrain({ buffer, relief, hazeUniform: backdropFogUniform, random: seededRandom(), lowPower, low: duskSky.low });
+      scene.add(duskSky.mesh, fuji.group);
+      editableObjects.backdrop = fuji.group;
     };
     const textureLoader = new THREE.TextureLoader();
     // The kitsune downloads alongside (it's set up as it arrives: loadKitsune, below).
     Promise.resolve().then(() => { if (!disposed) loadKitsune(); });
+    const loadTexture = (url) => fromDownloads(url).then(() => textureLoader.loadAsync(url));
     Promise.all([
-      ((url) => fromDownloads(url).then(() => textureLoader.loadAsync(url)))(mobileLayout ? '/images/scene/fuji-mobile.jpg' : '/images/scene/fuji_hd.jpg'),
+      Promise.all([sceneFile(files.terrain), loadTexture(files.relief), loadTexture(files.clouds)]),
+      Promise.all([files.lot, files.asphaltColor, files.asphaltDetail, files.town, files.shade, files.edge].map(loadTexture)),
+      sceneFile(files.riderLight),
       loadModelAssets(),
       environmentLoaded,
     ])
-      .then(async ([backdropTexture, models]) => {
+      .then(async ([world, [lot, color, detail, town, shade, edge], riderLight, models]) => {
         if (disposed) {
-          backdropTexture.dispose();
-          models?.forEach(disposeAsset);
+          [world[1], world[2], lot, color, detail, town, shade, edge].forEach((texture) => texture.dispose());
+          models.forEach(disposeAsset);
           return;
         }
-        backdropTexture.colorSpace = THREE.SRGBColorSpace;
-        backdropTexture.anisotropy = Math.min(maxAnisotropy, 8);
-        if (mobileLayout) backdropTexture.repeat.y = MOBILE_PHOTO_HEIGHT;
-        const backdropAspect = backdropTexture.image.width / (backdropTexture.image.height * (mobileLayout ? MOBILE_PHOTO_HEIGHT : 1));
-        const backdropHeight = 16;
-        const backdropMaterial = new THREE.MeshBasicMaterial({
-          map: backdropTexture,
-          fog: false,
-          toneMapped: false,
-        });
-        backdropMaterial.onBeforeCompile = (shader) => {
-          shader.uniforms.uBackdropFogDensity = backdropFogUniform;
-          shader.uniforms.uBackdropFogColor = backdropFogColorUniform;
-          shader.vertexShader = `varying float vBackdropFogDepth;\n${shader.vertexShader}`
-            .replace(
-              '#include <project_vertex>',
-              '#include <project_vertex>\nvBackdropFogDepth = -mvPosition.z;',
-            );
-          shader.fragmentShader = `
-            uniform float uBackdropFogDensity;
-            uniform vec3 uBackdropFogColor;
-            varying float vBackdropFogDepth;
-          ${shader.fragmentShader}`.replace(
-            '#include <fog_fragment>',
-            `
-              float backdropFogFactor = 1.0 - exp(
-                -uBackdropFogDensity * uBackdropFogDensity
-                * vBackdropFogDepth * vBackdropFogDepth
-              );
-              gl_FragColor.rgb = mix(
-                gl_FragColor.rgb,
-                uBackdropFogColor,
-                clamp(backdropFogFactor, 0.0, 1.0)
-              );
-            `,
-          );
-        };
-        backdropMaterial.customProgramCacheKey = () => 'image-backdrop-fog-v1';
-        backdropPlane = new THREE.Mesh(
-          new THREE.PlaneGeometry(backdropHeight * backdropAspect, backdropHeight),
-          backdropMaterial,
-        );
-        backdropPlane.geometry.computeBoundingBox();
-        const backdrop = new THREE.Group();
-        backdrop.add(backdropPlane);
-        backdrop.position.set(0, 10, -13.5);
-        backdrop.renderOrder = -10;
-        scene.add(backdrop);
-        editableObjects.backdrop = backdrop;
-
-        if (models) setupModels(models);
+        setupWorld(...world);
+        setupModels(models, { lot, color, detail, town, shade, edge }, riderLight);
 
         applySavedPose();
         editor.reattach();
         measureStoreWidth();
-        if (mobileLayout) frameMobileBackdrop();
-        if (models) {
-          markLoad('store & rider: downloaded');
-          setStage('store shaders');
-          await compileModels();
-          if (disposed) return;
-          markLoad('store & rider: compiled');
-          progress('store setup', 1);
-          modelsReady = true;
-        }
+        markLoad('store & rider: downloaded');
+        setStage('store shaders');
+        fuji.group.updateWorldMatrix(true, false);
+        fuji.place(new THREE.Vector3(...DEFAULT_SCENE_POSE.camera.position));
+        // The clouds take a while on a slow machine: the page opens without them if it must.
+        const clouds = duskSky.prepare(renderer, () => disposed);
+        await Promise.all([compileModels(), Promise.race([clouds, new Promise((resolve) => { window.setTimeout(resolve, 1200); })])]);
+        if (disposed) return;
+        markLoad('store & rider: compiled');
+        progress('store setup', 1);
+        modelsReady = true;
 
         mount.dataset.sceneLoaded = 'true';
         markLoad('3D: scene up');
@@ -724,29 +611,26 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       // Only the store's horizontal span in the authored frame matters: the
       // frame itself is what gets pinned, so its crop is preserved as-is.
       const projectedStore = new THREE.Box2();
-      editableObjects.store.traverse((object) => {
-        if (!object.isMesh) return;
-        if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
-        const bounds = object.geometry.boundingBox;
-        for (const x of [bounds.min.x, bounds.max.x]) {
-          for (const y of [bounds.min.y, bounds.max.y]) {
-            for (const z of [bounds.min.z, bounds.max.z]) {
-              const point = new THREE.Vector3(x, y, z).applyMatrix4(object.matrixWorld).project(modelCamera);
-              projectedStore.expandByPoint(new THREE.Vector2(point.x, point.y));
-            }
+      const { min, max } = street.shopBounds;
+      for (const x of [min.x, max.x]) {
+        for (const y of [min.y, max.y]) {
+          for (const z of [min.z, max.z]) {
+            const point = new THREE.Vector3(x, y, z).applyMatrix4(street.store.matrixWorld).project(modelCamera);
+            projectedStore.expandByPoint(new THREE.Vector2(point.x, point.y));
           }
         }
-      });
+      }
       modelBounds = { storeMinX: projectedStore.min.x, storeMaxX: projectedStore.max.x };
       // One box around the store and the rider in front of it, in the model group's frame as posed,
       // for clicks on them.
       const toModels = modelGroup.matrixWorld.clone().invert();
       const box = new THREE.Box3();
-      [editableObjects.store, editableObjects.rider].filter(Boolean).forEach((object) => object.traverse((mesh) => {
+      box.union(street.shopBounds.clone().applyMatrix4(toModels.clone().multiply(street.store.matrixWorld)));
+      street.rider.traverse((mesh) => {
         if (!mesh.isMesh) return;
         if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         box.union(mesh.geometry.boundingBox.clone().applyMatrix4(toModels.clone().multiply(mesh.matrixWorld)));
-      }));
+      });
       modelBox = box.isEmpty() ? null : box;
     };
     let viewportWidth = mount.clientWidth;
@@ -754,6 +638,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let safeViewportHeight = safeViewport.clientHeight || viewportHeight;
     let modelBottomInset = 0;
     const modelView = { x: 0, y: 0, width: 0, height: 0, scale: 1, storeWidth: 0 };
+    const fullView = { x: 0, y: 0, width: 0, height: 0 };
     let modelViewSignature = '';
     const visualViewport = window.visualViewport;
     const updateModelAnchor = () => {
@@ -791,8 +676,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       if (mobileLayout) kitsune?.setPhoneView(frame.width / frame.height);
       else kitsune?.setAspect(frame.width / frame.height);
       kitsuneGlow?.setSize(frame.width, frame.height, tuning.glowScale);
-      if (mobileLayout) frameMobileBackdrop();
-      updateBackdropCover();
     };
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
@@ -846,8 +729,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       petalField.geometry.instanceCount = Math.round(petalCount * tuning.petals);
       frameInterval = capFor() ? 1000 / capFor() : 0;
       setTargetFps(capFor() || null);
-      if (mobileLayout) frameMobileBackdrop();
-      updateBackdropCover();
     };
     if (SHOW_FRAME_METER) applyTuning();
     const stopTuning = onTuningChange(applyTuning);
@@ -932,7 +813,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       petalField.material.uniforms.uTanHalfFov.value = Math.tan(
         THREE.MathUtils.degToRad(camera.fov / 2),
       );
-      updateBackdropCover();
       profiler.end('update');
       renderer.setViewport(0, 0, viewportWidth, viewportHeight);
       renderer.autoClear = true;
@@ -940,18 +820,10 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         camera.layers.enableAll();
         renderer.render(scene, camera);
       } else {
-        // Background and petals fill the screen. The models render with the
-        // authored camera and aspect into a viewport whose bottom-right corner
-        // is pinned to the screen's bottom-right corner, so the editor's
-        // framing and crop are reproduced exactly and only scale down.
-        camera.layers.set(0);
-        profiler.begin('sky');
-        renderer.render(scene, camera);
-        profiler.end('sky');
-        const background = scene.background;
-        scene.background = null;
-        renderer.autoClear = false;
-        renderer.clearDepth();
+        // The store is framed with the authored camera and aspect in a viewport whose bottom-right
+        // corner is pinned to the screen's, so the editor's framing and crop are reproduced exactly
+        // and only scale down. That view, extended past its frame to the whole screen, draws the
+        // mountain and sky, then (the depth cleared: they're kilometres off) the store's street.
         const inset = mobileLayout ? Math.max(0, viewportHeight - safeViewportHeight) : 0;
         const view = sceneViewport(
           viewportWidth,
@@ -965,19 +837,56 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         );
         modelCamera.copy(camera);
         modelCamera.aspect = referenceAspect;
-        modelCamera.layers.set(1);
         modelCamera.updateProjectionMatrix();
+        worldCamera.copy(camera);
+        worldCamera.setViewOffset(
+          view.width, view.height,
+          -view.x, -(viewportHeight - view.y - view.height),
+          viewportWidth, viewportHeight,
+        );
+        duskSky?.update(renderer, motionTime);
+        fuji?.setTime(motionTime);
+        street?.setTime(motionTime);
+        const drawStreet = modelsReady && modelsAlpha > 0 && !auditOff('store');
+        if (drawStreet) {
+          profiler.begin('reflections');
+          worldCamera.near = 2;
+          worldCamera.far = 160;
+          worldCamera.updateProjectionMatrix();
+          const drawBackground = scene.background;
+          scene.background = null;
+          const ratio = renderer.getPixelRatio() * (lowPower ? 0.35 : 0.4);
+          street.drawReflection(scene, worldCamera, viewportWidth, viewportHeight, ratio);
+          scene.background = drawBackground;
+          profiler.end('reflections');
+        }
+        worldCamera.near = 20;
+        worldCamera.far = 9000;
+        worldCamera.updateProjectionMatrix();
+        worldCamera.layers.set(0);
+        profiler.begin('sky');
+        renderer.render(scene, worldCamera);
+        profiler.end('sky');
+        const background = scene.background;
+        scene.background = null;
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        worldCamera.near = 2;
+        worldCamera.far = 400;
+        worldCamera.updateProjectionMatrix();
+        worldCamera.layers.set(1);
         // The store and rider, faded out while the kitsune shows. Clickable while mostly there.
         modelsDrawn = modelsReady && modelsAlpha > 0.5 ? view : null;
         profiler.begin('store & rider');
-        if (!modelsReady || auditOff('store')) {
+        fullView.width = viewportWidth;
+        fullView.height = viewportHeight;
+        if (!drawStreet) {
           // Still compiling (or not loaded): nothing to draw yet.
         } else if (modelsAlpha >= 1) {
-          renderer.setViewport(view.x, view.y, view.width, view.height);
-          renderer.render(scene, modelCamera);
-        } else if (modelsAlpha > 0) {
+          renderer.render(scene, worldCamera);
+        } else {
           modelFade ??= createFadeLayer(renderer);
-          modelFade.render(scene, modelCamera, view, modelsAlpha);
+          modelFade.render(scene, worldCamera, fullView, modelsAlpha);
         }
         profiler.end('store & rider');
         if (kitsuneShown() && !auditOff('kitsune')) {
@@ -1033,6 +942,8 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       disposed = true;
       experienceStage.supported = false;
       modelFade?.dispose();
+      street?.dispose();
+      duskSky?.dispose();
       kitsuneGlow?.dispose();
       kitsune?.dispose();
       chimes?.dispose();
