@@ -9,7 +9,7 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { createScenePerformanceMonitor } from './scenePerformance.mjs';
 import { sceneViewport } from './sceneViewport.mjs';
 import {
-  MOBILE_SCENE_QUERY, closeLore, cycleGlow, experienceStage, openLore, phoneKitsuneTap, setHovered as setKitsuneHovered, setKitsuneShown, tapKitsune,
+  MOBILE_SCENE_QUERY, closeLore, cycleGlow, experienceStage, openLore, setHovered as setKitsuneHovered, setKitsuneShown, tapKitsune,
 } from './experience/experienceStage.js';
 import { closeInspo, openInspo } from './lawsonStage.js';
 import { drawSceneMirrors } from './sceneMirror.jsx';
@@ -455,8 +455,9 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let streakBlur = null;
     let yosemiteSettled = false;
     let yosemiteGlow = 0;
-    // The camera backs away from him as the page scrolls (scene/yosemiteFlight.js).
-    const canFly = !mobileLayout && !reduceMotion;
+    // The camera backs away from him as the page scrolls (scene/yosemiteFlight.js). On a phone it's its camera
+    // all along, so there it only keeps still for anyone who asks for less motion.
+    const canFly = !captureMode && (mobileLayout || !reduceMotion);
     let flight = null;
     let yosemiteStyled = 0; // how much of it the page's own tint knows of (.blossom-atmosphere)
     const loadYosemite = async () => {
@@ -545,12 +546,11 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const kitsuneShown = () => kitsune && kitsuneAlpha > 0;
     // Where his view sits (scene/kitsuneView.js).
     const kitsuneView = (width, height) => kitsuneViewOf({
-      width, height, mobile: mobileLayout, viewportHeight, safeViewportHeight, scale: flight ? 1 : experienceStage.scale,
+      width, height, scale: flight ? 1 : experienceStage.scale,
     });
     // The kitsune's view at full size, which his camera and glow are sized to.
     const kitsuneFrame = () => {
-      const { width, height } = kitsuneView(viewportWidth, viewportHeight);
-      return mobileLayout ? { width, height } : { width: viewportWidth, height: viewportHeight };
+      return { width: viewportWidth, height: viewportHeight };
     };
     // The pointer over the kitsune's view, -1 to 1 each way, or null when it's off the view.
     const kitsuneAt = (event) => {
@@ -568,6 +568,18 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       }
       kitsune.pointer(at.x, at.y, event.timeStamp, experienceStage.hover);
     };
+    // A tap on him, or near enough for a thumb once he's small, and not on one of the page's cards.
+    const TAP_SLOP = 28; // px
+    const tappedKitsune = (event) => {
+      if (event.target.closest('.gallery-page > *')) return false;
+      // (The role's card lets clicks through.)
+      const card = document.querySelector('.kitsune-role:not(.kitsune-role-sizer)')?.getBoundingClientRect();
+      if (card && event.clientX > card.left && event.clientX < card.right && event.clientY > card.top && event.clientY < card.bottom) return false;
+      return [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, y]) => {
+        const at = kitsuneAt({ clientX: event.clientX + x * TAP_SLOP, clientY: event.clientY + y * TAP_SLOP });
+        return at && kitsune.hits(at.x, at.y);
+      });
+    };
     // A click on the kitsune opens its lore; one on the store (or the rider in front of it) opens
     // the inspo. Clicks through the page's cards count; ones on anything that handles its own
     // click (links, buttons, fields, videos, photos that open) don't.
@@ -576,7 +588,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       // On phones there's no hover: a tap on the kitsune moves the role card on (Quests.jsx); the
       // lore opens from its own button.
       if (mobileLayout) {
-        if (kitsuneShown() && !editor.editing() && phoneKitsuneTap(event)) tapKitsune();
+        if (tappedKitsune(event)) tapKitsune();
         return;
       }
       const at = kitsuneAt(event);
@@ -723,8 +735,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       renderer.setPixelRatio(pixelRatio());
       renderer.setSize(width, height);
       const frame = kitsuneFrame();
-      if (mobileLayout) kitsune?.setPhoneView(frame.width / frame.height);
-      else kitsune?.setAspect(frame.width / frame.height);
+      kitsune?.setAspect(frame.width / frame.height);
       kitsuneGlow?.setSize(frame.width, frame.height, tuning.glowScale);
     };
 
@@ -906,9 +917,9 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
             lens = (kitsune.camera.projectionMatrix.elements[5] * kitsuneFrame().height) / (yosemite.camera.projectionMatrix.elements[5] * viewportHeight);
           }
           if (canFly && kitsune && !flight) {
-            flight = createYosemiteFlight({ kitsune, yosemite });
+            flight = createYosemiteFlight({ kitsune, yosemite, phone: mobileLayout });
             // The page leaves room for it (App.css).
-            document.documentElement.dataset.yosemiteFlight = '';
+            if (!reduceMotion) document.documentElement.dataset.yosemiteFlight = '';
             if (import.meta.env.DEV) window.__flight = flight;
           }
           if (flight) {
@@ -916,13 +927,14 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
             yosemite.setAspect(viewportWidth / viewportHeight);
           }
           yosemite.update(renderer, look, lens, motionTime, reduceMotion ? 1 : yosemiteGlow);
+          if (flight) {
+            const scrolled = mobileLayout ? document.querySelector('.quests')?.scrollTop ?? 0 : pageScrollY();
+            const covered = mobileLayout ? Math.max(0, viewportHeight - safeViewportHeight) / viewportHeight : 0;
+            flight.update(reduceMotion ? 0 : scrolled / viewportHeight, look, Math.min(windDt, 0.05), covered);
+          }
           // No higher than its sky was photographed: hardly at all through a phone's lens, which sees further up.
           yosemite.camera.rotateX(Math.min(journey.view.drop, journey.view.drop / 0.23 * THREE.MathUtils.degToRad(Math.max(0, 24.1 - yosemite.camera.fov / 2))));
           yosemite.camera.updateMatrixWorld();
-          if (flight) {
-            const screens = pageScrollY() / viewportHeight;
-            flight.update(screens, look, Math.min(windDt, 0.05));
-          }
         } else {
           yosemiteGlow = 0;
           flight?.reset();

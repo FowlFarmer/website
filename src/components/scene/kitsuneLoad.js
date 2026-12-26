@@ -74,8 +74,7 @@ export function loadKitsuneStage({
         scene.add(kitsune.root);
         const chimes = createChimes();
         const size = frame();
-        if (mobile) kitsune.setPhoneView(size.width / size.height);
-        else kitsune.setAspect(size.width / size.height);
+        kitsune.setAspect(size.width / size.height);
         kitsuneGlow = hologram.createGlowLayer(renderer, scene, kitsune.camera);
         kitsuneGlow.setSize(size.width, size.height, tuning.glowScale);
         onBuilt({ kitsune, glow: kitsuneGlow, chimes });

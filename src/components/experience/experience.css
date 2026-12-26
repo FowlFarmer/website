@@ -899,6 +899,14 @@
      than font-size); they still fill their width. */
   .kitsune-role-slot,
   .world-quests .gallery-page > * { zoom: 0.9; }
+  /* He sits below the role's card: on a short screen (a phone's, less its browser's bars) the card is
+     smaller, its photo a wide strip, so as not to come down over him; on a tablet it's a phone's width. */
+  .archon-quests .kitsune-role-slot { max-width: 520px; }
+  @media (max-height: 760px) and (orientation: portrait) {
+    .kitsune-role-slot { zoom: 0.8; }
+    .kitsune-role { gap: 10px; padding: 40px 16px 14px; }
+    .kitsune-role-media > div { aspect-ratio: 8 / 3 !important; }
+  }
   /* The small projects card's progress bars, below its World Quest tag rather than beside it. */
   .world-quests .project-fader-controls { width: 80%; margin-top: 26px; }
   /* Just under the cards, beside him in his corner. */

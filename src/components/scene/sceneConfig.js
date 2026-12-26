@@ -98,6 +98,4 @@ export const SCROLL_SETTLE_MS = 150;
 export const KITSUNE_LAYER = 3;
 // How long the store and rider, or the kitsune, take to fade out or in.
 export const FADE_MS = 450;
-// The widest the phone band gets (width to height), as crop-kitsune-view.mjs's phone views allow.
-export const PHONE_KITSUNE_ASPECT = 1.6;
 export const LAYOUT_SETTLE_MS = 400;

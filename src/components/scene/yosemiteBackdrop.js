@@ -11,7 +11,7 @@ const HALF_DOME = 104; // its bearing from the viewpoint, in degrees
 // The lens: a long one, so Half Dome looms. Wide screens never see past MAX_WIDTH (the baked
 // picture's reach), narrow ones never less than MIN_WIDTH (degrees across).
 const FOV = 22;
-const MIN_WIDTH = 23;
+const MIN_WIDTH = 19.5;
 const MAX_WIDTH = 54;
 const PITCH = 0.9;
 // Where Half Dome stands across the screen (-1 to 1): right of the quest card, or centred on a phone.
@@ -102,6 +102,8 @@ const terrainFragment = `
 
 // How far either way the picture reaches, in degrees, less a little.
 const REACH = THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(BAKE.fov / 2)) * (BAKE.width / BAKE.height))) - 0.7;
+// How far down, less a little.
+export const PICTURE_FOOT = BAKE.pitch - BAKE.fov / 2 + 0.3;
 // Eases to a stop short of `most`, instead of running into it.
 const SOFT = 0.8;
 const upTo = (value, most) => (value > most + 20 * SOFT ? most : most - SOFT * Math.log1p(Math.exp((most - value) / SOFT)));
