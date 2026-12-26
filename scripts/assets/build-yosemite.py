@@ -5,16 +5,13 @@
     venv/bin/python scripts/assets/build-yosemite.py WORK scans     # rock, trees and sky, once (~1.5 GB)
     venv/bin/python scripts/assets/build-yosemite.py WORK terrain   # mesh + baked picture (half an hour)
     venv/bin/python scripts/assets/build-yosemite.py WORK grade     # only its colours, from the last render
-    venv/bin/python scripts/assets/build-yosemite.py WORK grain
-    venv/bin/python scripts/assets/build-yosemite.py WORK shelf assets/kitsune/plain.glb
-    venv/bin/python scripts/assets/build-yosemite.py WORK sky
     venv/bin/python scripts/assets/build-yosemite.py WORK figure assets/kitsune/plain.glb
     node scripts/assets/optimize-yosemite.mjs WORK
 
-WORK is a scratch folder outside the repo (the lidar is ~200 MB). `shelf` needs a plain copy of
-keria.glb, only to cast his shadow (assets/kitsune/README.md says how to make one).
+WORK is a scratch folder outside the repo (the lidar is ~200 MB). `figure` needs a plain copy
+of keria.glb (assets/kitsune/README.md says how to make one), and the ledge he sits on (build-ledge.py).
 
-The rock, ground, plants and evening sky are scans and photographs from Poly Haven (CC0).
+The rock, ground and plants are scans from Poly Haven, and the evening sky a capture from ambientCG (all CC0).
 
 Terrain is USGS 3DEP 1 m lidar (public domain) with the AWS terrain tiles beyond it. It is sampled on
 a grid of directions and distances from the viewpoint, so detail lands where the screen needs it,
@@ -26,8 +23,13 @@ import math
 import os
 import sys
 import urllib.request
+import zipfile
 
 import numpy as np
+
+# Left alone, Cycles reserves most of the free memory for rays in flight; this is as quick with 5 GB less.
+os.environ.setdefault('CYCLES_CONCURRENT_STATES_MAX', '262144')
+os.environ.setdefault('CYCLES_CONCURRENT_STATES_MIN', '65536')
 
 WORK, STAGE = sys.argv[1], sys.argv[2]
 os.makedirs(WORK, exist_ok=True)
@@ -40,12 +42,15 @@ CLEAN_ZONE = 420
 # optimize-yosemite.mjs passes it on to the page (yosemiteBackdrop.js) in yosemite.json.
 BAKE = dict(yaw=101.0, pitch=-4.5, fov=36.0, width=5632, height=2816)
 SUN = dict(azimuth=257.0, elevation=6.0)
-EXPOSURE = .80
+EXPOSURE = .70
 MIST = 14000.
-AIR = dict(clear=3.2e-5, valley=1.1e-4, color=(.62, .50, .74))
-# Its sky is a photograph (scans()), whose sun is at this bearing; this turns it to ours.
-SKY_TURN = 307.7 - SUN['azimuth']
-SKY, SKY_EXPOSURE, SKY_SHIFT = (4096, 1456), .46, -24.
+# The air, a metre of it up here. Its own molecules scatter blue five times as much as red (Rayleigh's
+# law, a fourth power of the wavelength); haze scatters all alike, and lies thickest down in the valley.
+# `sun` and `sky`: what each sends into it, by colour, in the render's units.
+AIR = dict(blue=np.array((5.2e-6, 12.2e-6, 29.8e-6)) * 1.15, haze=1.1e-5, valley=5e-5, sun=np.array((26., 9.0, 1.6)), sky=np.array((.26, .42, .80)))
+# The land's sky light is the same evening the page shows (skylight()): its sun is at this bearing as
+# Blender lays it round; this turns it to ours.
+SKY_TURN = 185.6 + 90 - SUN['azimuth']
 TILE = ('https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CA_YosemiteNP_2019_D19/TIFF/'
         'USGS_1M_11_x27y{}_CA_YosemiteNP_2019_D19.tif')
 WINDOW = (270300, 4176000, 277600, 4182900)
@@ -84,7 +89,7 @@ def fetch():
 
 
 def scans():
-    """Poly Haven's scans, into WORK/scans."""
+    """Poly Haven's scans and ambientCG's sky, into WORK/scans."""
     def get(url, name):
         if not os.path.exists(scan(name)):
             os.makedirs(os.path.dirname(scan(name)), exist_ok=True)
@@ -98,9 +103,11 @@ def scans():
     def files(name):
         request = urllib.request.Request('https://api.polyhaven.com/files/' + name, headers={'User-Agent': 'asset-fetch/1.0'})
         return json.load(urllib.request.urlopen(request, timeout=60))
-    for size in ('2k', '16k'):
-        get(files('belfast_sunset_puresky')['hdri'][size]['hdr']['url'], f'sky_{size}.hdr')
-    for name, size in (('marble_cliff_05', '4k'), ('marble_cliff_04', '2k'), ('aerial_rocks_01', '4k'), ('aerial_rocks_04', '4k'), ('rock_boulder_dry', '4k')):
+    if not os.path.exists(scan('EveningSkyHDRI022B_8K_HDR.exr')):
+        get('https://ambientcg.com/get?file=EveningSkyHDRI022B_8K.zip', 'EveningSkyHDRI022B_8K.zip')
+        with zipfile.ZipFile(scan('EveningSkyHDRI022B_8K.zip')) as held, open(scan('EveningSkyHDRI022B_8K_HDR.exr'), 'wb') as out:
+            out.write(held.read('EveningSkyHDRI022B_8K_HDR.exr'))
+    for name, size in (('marble_cliff_05', '4k'), ('marble_cliff_04', '2k'), ('marble_cliff_01', '4k'), ('marble_cliff_06', '4k'), ('aerial_rocks_01', '4k'), ('aerial_rocks_04', '4k'), ('rock_boulder_dry', '4k')):
         found = files(name)
         for kind, short in (('Diffuse', 'diff'), ('nor_gl', 'nor'), ('Displacement', 'disp')):
             end = 'jpg' if 'jpg' in found[kind][size] else 'png'
@@ -110,6 +117,147 @@ def scans():
         get(blend['url'], f'{name}/{name}.blend')
         for path, file in blend.get('include', {}).items():
             get(file['url'], f'{name}/{path}')
+
+
+# Half Dome's own rock: "Half Dome from near North Dome September 27 2025", Rinaldo21, Wikimedia
+# Commons, CC0. Where it was taken is in the file; which way and how wide (degrees, and pixels of
+# focal length) were solved from the skyline, which then lands within a few pixels of the lidar's.
+FACE = dict(title='Half Dome from near North Dome September 27 2025.jpg',
+            latitude=37.76666389, longitude=-119.55841111, yaw=132.651, pitch=3.391, roll=-1.948, focal=3313.5, size=(3024, 4032))
+# Everything else's: the USGS aerial photograph (NAIP, public domain), a metre to a pixel.
+AERIAL = 'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?'
+# (On the photograph drawn 1814 across, from 1850 down it.)
+CUTTINGS = dict(streaks=(1262, 128, 1462, 300))
+RELIEF = 8.
+picture = lambda name: os.path.join(WORK, 'photos', name)
+
+
+def photos():
+    """Downloads the photographs of the real place, and evens out their light so only rock is left."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.parse import urlencode
+    from PIL import Image, ImageDraw, ImageOps
+    from scipy.ndimage import gaussian_filter, uniform_filter
+    def blur(values, wide):
+        # A wide blur of a small copy is the same picture, and minutes quicker.
+        step = max(1, int(wide / 8))
+        tall, long = values.shape
+        small = np.asarray(Image.fromarray(values.astype('f4')).resize((-(-long // step), -(-tall // step)), Image.BOX))
+        return np.asarray(Image.fromarray(gaussian_filter(small, wide / step)).resize((long, tall), Image.BICUBIC))
+    os.makedirs(picture(''), exist_ok=True)
+    def get(url, name):
+        if not os.path.exists(picture(name)):
+            request = urllib.request.Request(url, headers={'User-Agent': 'asset-fetch/1.0'})
+            data = urllib.request.urlopen(request, timeout=120).read()
+            if data[:2] != b'\xff\xd8':
+                raise SystemExit(f'{name}: not a picture; try again')
+            open(picture(name), 'wb').write(data)
+        return ImageOps.exif_transpose(Image.open(picture(name))).convert('RGB')
+    face = get('https://commons.wikimedia.org/wiki/Special:FilePath/' + urllib.request.quote(FACE['title']), 'north-dome.jpg')
+    linear = lambda image: (np.asarray(image, 'f4') / 255) ** 2.2
+    luma = np.array([.2126, .7152, .0722], 'f4')
+    # Half Dome's face was all in shade that afternoon, so only its slow drifts of light need taking
+    # out; elsewhere sun and cloud shadow lie across the rock, and their edges go too.
+    light = np.log(np.maximum(linear(face), .002))
+    level = light @ luma
+    mean, square = uniform_filter(level, 161), uniform_filter(level * level, 161)
+    slope = (square - mean ** 2) / (square - mean ** 2 + .30)
+    edged = uniform_filter(slope, 161) * level + uniform_filter(mean * (1 - slope), 161)
+    slow = blur(level, 260)
+    mask = Image.new('L', face.size)
+    outline = [(985, 75), (1060, 45), (1150, 55), (1250, 80), (1440, 160), (1560, 262), (1540, 320), (1400, 380), (1290, 490), (1100, 410), (960, 340), (890, 290)]
+    ImageDraw.Draw(mask).polygon([(x / .6, y / .6 + 1850) for x, y in outline], fill=255)
+    on = gaussian_filter(np.asarray(mask, 'f4') / 255, 14)
+    # Colour only faintly, and least where sunlit rock (gold) lies beside shaded (blue).
+    hue = light - level[..., None]
+    hue = (hue - np.stack([blur(hue[..., c], 90) for c in range(3)], -1)) * (.12 + .38 * on)[..., None]
+    # A photograph's light and dark are mostly its own day's sun, and here it's another's. What's the rock's
+    # own: stains and streaks, narrow across and long, and grain. Not broad bright and dark, nor shaded edges.
+    streaky = gaussian_filter(level, (60, 3)) - gaussian_filter(level, (60, 75))
+    grainy = level - gaussian_filter(level, 24)
+    faint = lambda v, most: most * np.tanh(v / most)
+    left = (faint(streaky * 1.45, .95) + faint(grainy, .30) * .75 + faint(level - slow, .5) * .22) * on + faint(level - edged, .20) * .6 * (1 - on)
+    rock = np.exp(hue + left[..., None]) * np.array([.335, .305, .262], 'f4')
+    Image.fromarray((np.clip(rock, 0, 1) ** (1 / 2.2) * 255).astype('u1')).save(picture('face.png'), compress_level=1)
+    face_relief()
+    slab_relief()
+    # A stretch of the wall, clear of the great black streak, for the cliffs it doesn't show.
+    whole = Image.open(picture('face.png'))
+    for name, (left, top, right, bottom) in CUTTINGS.items():
+        cut = whole.crop([round(v / .6) + (1850 if i % 2 else 0) for i, v in enumerate((left, top, right, bottom))])
+        values = np.asarray(cut, 'f4')
+        # Level from end to end, so it can repeat.
+        tone = values.mean(-1)
+        values = values * (tone.mean() / np.maximum(gaussian_filter(tone, 70, mode='mirror'), 1))[..., None] ** .8
+        Image.fromarray(values.clip(0, 255).astype('u1')).resize((cut.width * 2, cut.height * 2), Image.LANCZOS).save(picture(name + '.png'))
+    # The aerial photograph, in tiles.
+    west, south, east, north = WINDOW
+    whole = Image.new('RGB', (east - west, north - south))
+    across, down = (east - west) // 4, (north - south) // 4
+    def tile(spot):
+        i, j = spot
+        box = (west + i * across, south + j * down, west + (i + 1) * across, south + (j + 1) * down)
+        where = urlencode(dict(bbox=','.join(map(str, box)), bboxSR=26911, imageSR=26911, size=f'{across},{down}', format='jpg', f='image'))
+        # The server is often too busy to answer.
+        for attempt in range(5):
+            try:
+                return get(AERIAL + where, f'aerial{i}{j}.jpg')
+            except (OSError, SystemExit) as problem:
+                print('aerial', i, j, problem, flush=True)
+                time.sleep(3 + 3 * attempt)
+        raise SystemExit('The aerial photograph is not all here; run this again for the rest')
+    spots = [(i, j) for i in range(4) for j in range(4)]
+    with ThreadPoolExecutor(3) as several:
+        for (i, j), piece in zip(spots, several.map(tile, spots)):
+            whole.paste(piece, (i * across, (3 - j) * down))
+    light = linear(whole)
+    level = np.log(np.maximum(light @ luma, .004))
+    # Trees are darker than their surroundings and greener than rock; where shadow lies, no telling.
+    shadow = blur((level < -2.9).astype('f4'), 14)
+    green = (light[..., 1] * 2 - light[..., 0] - light[..., 2]) / np.maximum(light.sum(-1), .01)
+    leafy = (light[..., 1] - light[..., 2]) / np.maximum(light.sum(-1), .01)
+    tree = np.clip((green - .02) / .05, 0, 1) * np.clip((leafy - .03) / .05, 0, 1) * np.clip((-1.9 - level) / .5, 0, 1)
+    known = 1 - np.clip((shadow - .50) / .25, 0, 1)
+    Image.fromarray((np.dstack([gaussian_filter(tree, 3), known, np.clip(gaussian_filter(level, 1.) / 5 + 1, 0, 1)]) * 255).astype('u1')).save(picture('cover.png'), compress_level=1)
+    # Woods and soil are dark of themselves; on bare rock, dark is only the shade of whichever morning each
+    # strip was flown (their suns disagree). There it keeps a trace, on
+    # rock as light as the face's, and the lidar's own shape makes the light.
+    detail = (level - blur(level, 70)) * .8
+    grows = gaussian_filter(np.clip((leafy - .02) / .05, 0, 1), 2)
+    flat = np.exp(detail * grows + (.13 * np.tanh(detail / .4) + .34) * (1 - grows) - 1.5)[..., None]
+    tone = light / np.maximum((light @ luma)[..., None], .004)
+    tone = tone / np.stack([blur(tone[..., c], 250) for c in range(3)], -1)
+    tone = 1 + (tone - 1) * .22
+    Image.fromarray((np.clip(flat * tone * np.array([1.06, 1., .86], 'f4'), 0, 1) ** (1 / 2.2) * 255).astype('u1')).save(picture('aerial.png'), compress_level=1)
+
+
+def slab_relief():
+    """The rock's slabs and ledges as the lidar has them, a metre apart: finer than the mesh, and lit by our sun.
+    RELIEF metres from black to white, as face_relief()'s."""
+    from PIL import Image
+    from scipy.ndimage import gaussian_filter
+    height = np.load(at('elevation.npz'))['near'].astype('f4')
+    fine = gaussian_filter(height, .7) - gaussian_filter(height, 7)
+    Image.fromarray((np.clip(.5 + fine / RELIEF, 0, 1) * 65535).astype('u2')).save(picture('slabs.png'), compress_level=1)
+
+
+def face_relief():
+    """The depth of the photographed walls, which the lidar, looking straight down, all but misses:
+    thin dark lines are cracks, and lighter rock stands proud of darker, but for the long upright
+    streaks, which are only water stains. RELIEF metres from black to white, the rock's face at grey."""
+    from PIL import Image
+    from scipy.ndimage import gaussian_filter, grey_closing
+    tone = np.asarray(Image.open(picture('face.png')).convert('L'), 'f4') / 255
+    # Rock only fills the lower part of the picture.
+    top = 1800
+    level = gaussian_filter(np.log2(np.maximum(tone[top:] ** 2.2, .004)), .8)
+    cracks = sum(deep * np.clip(grey_closing(level, (size, size)) - level - .12, 0, 1.2) for size, deep in ((7, .5), (17, .7), (37, .5)))
+    level = level - .95 * (gaussian_filter(level, (70, 1.5)) - gaussian_filter(level, (70, 40)))
+    band = lambda fine, coarse: gaussian_filter(level, fine) - gaussian_filter(level, coarse)
+    depth = np.zeros_like(tone)
+    depth[top:] = 1.5 * band(2.5, 9) + 1.7 * band(8, 30) - 1.8 * cracks
+    Image.fromarray((np.clip(.5 + depth / RELIEF, 0, 1) * 65535).astype('u2')).save(picture('face-relief.png'))
 
 
 class Ground:
@@ -192,6 +340,16 @@ def fractal3(x, y, z, seed, octaves=4):
     return total / (1 - .5 ** octaves)
 
 
+def in_front(grid):
+    """The lower wall that stands in front of the right of Half Dome's foot, 0 to 1, by how it looks
+    from here. The photograph of the face catches it only side-on, too blurred to use."""
+    x, y, z = np.moveaxis(grid, -1, 0)
+    level = np.hypot(x, y)
+    azimuth, elevation = np.degrees(np.arctan2(x, y)), np.degrees(np.arctan2(z, level))
+    top = np.interp(azimuth, (106.2, 106.55, 107.0, 107.4, 108.2, 108.8, 109.05, 109.75, 110, 111, 112.2, 114), (-5, -1.2, .2, .55, .82, 1.3, 1.8, 2.25, 2.0, 1.75, 1.3, .8))
+    return np.clip((top - elevation) / .06 + .5, 0, 1) * (azimuth > 106.2) * ((level > 3000) & (level < 5400))
+
+
 def half_dome(grid):
     """Where on Half Dome's great face each point is, going by how it looks from here: across it (0 at
     its left corner, 1 at its right), down from its brow (0 to 1 at its foot), and whether it's on it."""
@@ -202,7 +360,7 @@ def half_dome(grid):
     across, down = (azimuth - 104.2) / 3.7, (brow - elevation) / 5.9
     soft = lambda t: np.clip(t, 0, 1)
     on = soft((across + .62) / .12) * soft((1.12 - across) / .08) * soft((down + .03) / .03) * soft((1.12 - down) / .1)
-    return across, down, on * ((level > 4500) & (level < 6200))
+    return across, down, on * ((level > 4500) & (level < 6200)) * (1 - in_front(grid))
 
 
 def stain(grid, wall):
@@ -232,6 +390,36 @@ def normals(grid):
     return n * np.where(n[..., 2:] < 0, -1, 1)
 
 
+# The scanned cliffs, and how many metres each is stretched over: Half Dome's face is its own
+# photograph, but every other wall and ridge is built from these, their shape as well as their colour.
+CLIFFS = dict(columns=('marble_cliff_01', 230, 1.25), blocks=('marble_cliff_06', 165, 1.), ridges=('marble_cliff_06', 520, 1.))
+
+
+def stands_out(name, size, grid, n, tall=1., across=1024):
+    """How far a scanned cliff stands out at each point (about -1 to 1), `size` metres to a repeat,
+    laid over the scene from all sides just as Nodes.scan() lays its colour, so the two line up."""
+    from PIL import Image
+    from scipy.ndimage import gaussian_filter, map_coordinates
+    picked = np.asarray(Image.open(scan(name + '_disp.jpg')).convert('L').resize((across, across), Image.LANCZOS), 'f4')
+    picked = gaussian_filter((picked - picked.mean()) / (2.2 * picked.std()), 1, mode='wrap')
+    x, y, z = grid[..., 0] / size, grid[..., 1] / size, grid[..., 2] / size / tall
+    look = lambda u, v: map_coordinates(picked, [(1 - v % 1) * across - .5, u % 1 * across - .5], order=1, mode='grid-wrap')
+    weight = np.abs(n) ** 4
+    weight /= weight.sum(-1, keepdims=True)
+    return (weight[..., 0] * look(np.where(n[..., 0] < 0, 1 - y, y), z) + weight[..., 1] * look(np.where(n[..., 1] > 0, 1 - x, x), z)
+            + weight[..., 2] * look(np.where(n[..., 2] > 0, 1 - y, y), x))
+
+
+def relief_of(cliff, grid, n):
+    name, size, tall = CLIFFS[cliff]
+    return stands_out(name, size, grid, n, tall)
+
+
+def far_off(grid):
+    """The ridges beyond Half Dome, 0 to 1: past the lidar, where the ground is known only roughly."""
+    return np.clip((np.hypot(grid[..., 0], grid[..., 1]) - 5900) / 900, 0, 1)
+
+
 def carve(grid):
     """Gives the cliffs their granite: sheets that have flaked off in steps with arching edges, and
     the long upright cracks between them. Returns the carved surface and how much of a wall it is."""
@@ -249,15 +437,27 @@ def carve(grid):
         v = noise3(x / size + bend * 2.2, y / size, z / tall, seed)
         there = np.clip((noise3(x / 130, y / 130, z / 170, seed + 7) - .38) / .3, 0, 1)
         return np.clip(1 - np.abs(v - .5) * sharp, 0, 1) ** 1.5 * there
-    relief = 4.2 * plate - 15 * crack(120, 1100, 31, 26) - 6 * crack(46, 420, 33, 16)
-    relief += 5 * (fractal3(x / 45, y / 45, z / 60, 41, 4) - .5)
+    # The scanned cliffs themselves, one giving way to the other from place to place.
+    which = np.clip((fractal3(x / 190, y / 190, z / 190, 65, 4) - .44) / .12, 0, 1)
+    relief = 15 + 5 * relief_of('columns', grid, n) * (1 - which) + 3.5 * relief_of('blocks', grid, n) * which
+    relief += 2 * plate - 6 * crack(120, 1100, 31, 40) + 9 * (fractal3(x / 130, y / 130, z / 620, 41, 2) - .5)
     # Half Dome's face is sheer: shallow flutes and a few long cracks, not folds.
     on = half_dome(grid)[2]
-    sheer = 10 + 1.3 * plate - 5 * crack(150, 1500, 35, 34) + 4 * (fractal3(x / 11, y / 11, z / 500, 43, 2) - .5)
+    sheer = 14 + .5 * plate - 2 * crack(150, 1500, 35, 34) + 1.2 * (fractal3(x / 11, y / 11, z / 500, 43, 2) - .5)
     relief = relief * (1 - on) + sheer * on
     flat = np.stack([n[..., 0], n[..., 1], np.zeros_like(wall)], -1)
     flat /= np.maximum(np.linalg.norm(flat, axis=-1, keepdims=True), 1e-6)
-    return grid + (flat * (wall * (relief - 15))[..., None]).astype('f4'), wall
+    moved = grid + (flat * (wall * (relief - 15))[..., None]).astype('f4')
+    # Far ridges: gullies running down them, and broken granite between.
+    far = far_off(grid) * (1 - wall)
+    gully = 1 - np.abs(2 * fractal3(x / 520 + bend, y / 520, z / 520, 67, 5) - 1)
+    moved[..., 2] += (far * (40 * (gully - .75) + 4 * relief_of('ridges', grid, n))).astype('f4')
+    # Its back is the opposite: a stack of curved sheets, each broken off a little short of the last.
+    level = np.hypot(x, y)
+    back = np.clip((z - 190) / 60, 0, 1) * ((level > 4500) & (level < 6400)) * (1 - on) * (1 - wall)
+    course = z / 13 + 5 * fractal3(x / 120, y / 120, z / 90, 53, 4) + .5 * fractal3(x / 14, y / 14, z / 14, 55, 2)
+    moved[..., 2] += (back * 2.6 * (course % 1) * np.clip((noise3(x / 70, y / 70, z / 70, 57) - .25) / .3, 0, 1)).astype('f4')
+    return moved, wall
 
 
 def quads(rows, cols):
@@ -292,6 +492,7 @@ def fresh_scene(width, height, samples):
     scene.render.engine = 'CYCLES'
     use_graphics_chip(scene)
     scene.cycles.samples = samples
+    scene.render.threads_mode, scene.render.threads = 'FIXED', 4
     scene.cycles.max_bounces = 5
     scene.cycles.diffuse_bounces = 4
     scene.cycles.use_denoising = True
@@ -362,7 +563,9 @@ def add_light(scene, toward_sun, energy, color, angle, sky, sky_strength):
         # The evening sky all round, turned so its own sun stands where ours does.
         tree = scene.world.node_tree
         where, turn, photo = (tree.nodes.new('ShaderNode' + kind) for kind in ('TexCoord', 'Mapping', 'TexEnvironment'))
-        photo.image = bpy.data.images.load(scan('sky_2k.hdr'))
+        if not os.path.exists(at('skylight.exr')):
+            skylight()
+        photo.image = bpy.data.images.load(at('skylight.exr'))
         turn.inputs['Rotation'].default_value = (0, 0, -math.radians(SKY_TURN))
         tree.links.new(where.outputs['Generated'], turn.inputs[0])
         tree.links.new(turn.outputs[0], photo.inputs[0])
@@ -421,13 +624,13 @@ class Nodes:
             self.put(value, node.inputs[index])
         return node.outputs[2]
 
-    def scan(self, name, size, turn=0., blend=.35):
-        """A photographed surface laid over the scene from all sides, `size` metres to a repeat: its
-        colour and its height."""
+    def scan(self, name, size, turn=0., blend=.35, tall=1.):
+        """A photographed surface laid over the scene from all sides, `size` metres to a repeat (and
+        `tall` times that up a wall, as water streaks it): its colour and its height."""
         import bpy
         place = self.add('ShaderNodeMapping')
         self.put(self.position.outputs['Position'], place.inputs[0])
-        place.inputs['Scale'].default_value = (1 / size,) * 3
+        place.inputs['Scale'].default_value = (1 / size, 1 / size, 1 / size / tall)
         place.inputs['Rotation'].default_value = (0, 0, turn)
         place.inputs['Location'].default_value = (turn * 1.7, turn * .9, turn * 1.3)
         outputs = []
@@ -449,7 +652,8 @@ class Nodes:
 
     def bump(self, height, strength, distance, under=None):
         node = self.add('ShaderNodeBump')
-        node.inputs['Strength'].default_value, node.inputs['Distance'].default_value = strength, distance
+        node.inputs['Distance'].default_value = distance
+        self.put(strength, node.inputs['Strength'])
         self.put(height, node.inputs['Height'])
         if under is not None:
             self.put(under, node.inputs['Normal'])
@@ -474,15 +678,16 @@ def fractures(n, scale, stretch, width):
     return n.ramp(node.outputs[0], 0., (1, 1, 1), width, (0, 0, 0))
 
 
-def mountain_material():
+def mountain_material(eye):
     """Photographed rock and ground, each laid on at several sizes, so there is real detail whether a
     wall is one kilometre off or six, and no repeat to be seen."""
+    import bpy
     n = Nodes('Mountains')
     fact = lambda name: n.add('ShaderNodeAttribute', attribute_name=name).outputs['Fac']
     wall, wooded, scrub = fact('wall'), fact('wooded'), fact('scrub')
     broad = n.noise(.006, 6)
-    near, near_height = n.scan('marble_cliff_05', 26, .4)
-    middle, middle_height = n.scan('marble_cliff_05', 170, 1.9)
+    near, near_height = n.scan('marble_cliff_05', 26, .4, tall=5.)
+    middle, middle_height = n.scan('marble_cliff_05', 170, 1.9, tall=3.)
     far, far_height = n.scan('marble_cliff_05', 830, 3.1)
     split, _ = n.scan('marble_cliff_04', 120, 0.)
     # Each size's light and dark, about its own middle grey, over the finest one's.
@@ -493,6 +698,33 @@ def mountain_material():
     granite = n.mix(n.math('MULTIPLY', cracked, .55), granite, n.mix(1., n.tint(split, .15, 1.), (1.35, 1.35, 1.35, 1), 'MULTIPLY'), 'MULTIPLY')
     granite = n.mix(n.math('MULTIPLY', fact('stains'), .82), granite, (.055, .05, .055, 1))
     granite = n.mix(n.math('MULTIPLY', fact('fresh'), .32), granite, (.72, .64, .53, 1))
+    # Every wall but Half Dome's face, and the far ridges: whole scanned cliffs, greyed to granite,
+    # each with a smaller one for its grain, and water streaks cut from the face's photograph.
+    def cliff(kind, value, turn=0.):
+        name, size, tall = CLIFFS[kind]
+        color, height = n.scan(name, size, turn, tall=tall)
+        return n.tint(color, .34, value), height
+    columns, columns_height = cliff('columns', .74)
+    blocky, blocky_height = cliff('blocks', 1.0)
+    ridges, ridges_height = cliff('ridges', .86)
+    fine, fine_height = n.scan('marble_cliff_06', 31, .6, tall=1.4)
+    which_cliff = n.ramp(n.noise(.0052, 5), .44, (0, 0, 0), .56, (1, 1, 1))
+    away = n.add('ShaderNodeVectorMath', operation='LENGTH')
+    n.put(n.position.outputs['Position'], away.inputs[0])
+    far = n.math('DIVIDE', n.math('SUBTRACT', away.outputs['Value'], 5900.), 900.)
+    far.node.use_clamp = True
+    rock, rock_height = (n.mix(far, n.mix(which_cliff, a, b), c) for a, b, c in ((columns, blocky, ridges), (columns_height, blocky_height, ridges_height)))
+    rock = n.mix(.6, rock, n.mix(1., n.tint(fine, .2, 1.), (3.9, 3.9, 3.9, 1), 'MULTIPLY'), 'MULTIPLY')
+    streaks = n.add('ShaderNodeTexImage', projection='BOX', projection_blend=.25, extension='MIRROR', interpolation='Cubic')
+    streaks.image = bpy.data.images.load(picture('streaks.png'), check_existing=True)
+    hung = n.add('ShaderNodeMapping')
+    n.put(n.position.outputs['Position'], hung.inputs[0])
+    hung.inputs['Scale'].default_value = (1 / 285, 1 / 285, 1 / 420)
+    n.put(hung.outputs[0], streaks.inputs[0])
+    rock = n.mix(n.math('MULTIPLY', wall, .6), rock, n.mix(1., streaks.outputs[0], (4.4, 4.6, 4.9, 1), 'MULTIPLY'), 'MULTIPLY')
+    rock = n.mix(n.math('MULTIPLY', fact('stains'), .5), rock, (.075, .068, .066, 1))
+    steep = n.math('MAXIMUM', n.ramp(wall, .25, (0, 0, 0), .60, (1, 1, 1)), far)
+    granite = n.mix(steep, granite, rock)
     # Off the walls: broken rock, gravel, grass and scrub, from the air.
     stony, stony_height = n.scan('aerial_rocks_01', 85, .7)
     grassy, grassy_height = n.scan('aerial_rocks_04', 70, 2.2)
@@ -501,12 +733,43 @@ def mountain_material():
     patches = n.math('ADD', n.math('MULTIPLY', n.noise(.022, 10), .62), n.math('MULTIPLY', n.noise(.13, 8), .38))
     cover = n.ramp(n.math('ADD', patches, n.math('MULTIPLY', n.math('SUBTRACT', scrub, .5), .34)), .44, (0, 0, 0), .52, (1, 1, 1))
     cover = n.math('MULTIPLY', cover, n.ramp(scrub, .02, (0, 0, 0), .25, (1, 1, 1)))
+    cover = n.math('MULTIPLY', cover, n.math('SUBTRACT', 1., n.math('MULTIPLY', far, .55)))
     color = n.mix(cover, granite, ground)
     color = n.mix(n.ramp(n.math('ADD', wooded, n.math('MULTIPLY', n.math('SUBTRACT', patches, .5), 1.1)), .42, (0, 0, 0), .58, (.75, .75, .75)), color, (.045, .036, .022, 1))
+    # Then the place itself, wherever a photograph shows it: from above on the slopes, and from
+    # across the valley on Half Dome's walls. The scans stay as the grain too fine for either.
+    west, south, east, north = WINDOW
+    def lay(name, vector, extension='EXTEND'):
+        node = n.add('ShaderNodeTexImage', interpolation='Cubic', extension=extension)
+        node.image = bpy.data.images.load(picture(name), check_existing=True)
+        n.put(vector, node.inputs[0])
+        return node.outputs[0]
+    place = n.add('ShaderNodeMapping')
+    n.put(n.position.outputs['Position'], place.inputs[0])
+    place.inputs['Scale'].default_value = (1 / (east - west), 1 / (north - south), 1)
+    place.inputs['Location'].default_value = ((eye[0] - west) / (east - west), (eye[1] - south) / (north - south), 0)
+    grain = n.mix(1., n.tint(near, .2, 1.), (1.9, 1.9, 1.9, 1), 'MULTIPLY')
+    shown = fact('shown')
+    color = n.mix(n.math('MULTIPLY', fact('above'), .85), color, n.mix(.6, n.mix(n.math('MULTIPLY', fact('slab'), .88), lay('aerial.png', place.outputs[0]), (.325, .298, .258, 1)), grain, 'MULTIPLY'))
+    face = lay('face.png', n.add('ShaderNodeAttribute', attribute_name='spot').outputs['Vector'])
+    color = n.mix(shown, color, n.mix(.3, face, grain, 'MULTIPLY'))
+    face_depth = lay('face-relief.png', n.add('ShaderNodeAttribute', attribute_name='spot').outputs['Vector'])
+    face_depth.node.image.colorspace_settings.name = 'Non-Color'
+    slab, slab_height = n.scan('marble_cliff_05', 64, .8, tall=1.8)
+    made_up = n.math('SUBTRACT', 1., n.math('MULTIPLY', shown, .8))
+    smooth = n.math('MULTIPLY', made_up, n.math('SUBTRACT', 1., n.math('MULTIPLY', steep, .75)))
     height = n.mix(cover, near_height, n.mix(which, stony_height, grassy_height))
-    normal = n.bump(far_height, .8, 22)
-    normal = n.bump(middle_height, .9, 5.5, normal)
-    normal = n.bump(height, .9, 1.3, normal)
+    normal = n.bump(far_height, n.math('MULTIPLY', smooth, .8), 22)
+    normal = n.bump(middle_height, n.math('MULTIPLY', smooth, .9), 5.5, normal)
+    normal = n.bump(height, n.math('MULTIPLY', made_up, .9), 1.3, normal)
+    carved = n.math('MULTIPLY', steep, made_up)
+    normal = n.bump(rock_height, n.math('MULTIPLY', carved, .55), 9, normal)
+    normal = n.bump(fine_height, n.math('MULTIPLY', carved, .6), 2., normal)
+    slabs = lay('slabs.png', place.outputs[0])
+    slabs.node.image.colorspace_settings.name = 'Non-Color'
+    normal = n.bump(slabs, n.math('MULTIPLY', fact('ledges'), .9), RELIEF, normal)
+    normal = n.bump(slab_height, n.math('MULTIPLY', n.math('MULTIPLY', shown, fact('rough')), 1.), 2.6, normal)
+    normal = n.bump(face_depth, n.math('MULTIPLY', n.math('MULTIPLY', shown, fact('rough')), .68), RELIEF, normal)
     surface, output = n.add('ShaderNodeBsdfPrincipled'), n.add('ShaderNodeOutputMaterial')
     n.put(color, surface.inputs['Base Color'])
     surface.inputs['Roughness'].default_value = .82
@@ -585,6 +848,61 @@ def plant(scene, places, heights, plants):
     item.modifiers.new('Plant', 'NODES').node_group = tree
 
 
+def photographed(ground, grid):
+    """Where each point falls in the photograph of Half Dome's face (across and up, 0 to 1), and how
+    much to trust it there: not behind anything, not edge-on, not at the picture's edge."""
+    from pyproj import Transformer
+    from scipy.ndimage import gaussian_filter, map_coordinates
+    west, north = Transformer.from_crs(4326, 26911, always_xy=True).transform(FACE['longitude'], FACE['latitude'])
+    eye = float(ground(np.array([west]), np.array([north]))[0]) + 1.7
+    bend = lambda r: r ** 2 / (2 * 6371000 * 1.16)
+    x, y = grid[..., 0] + ground.eye[0] - west, grid[..., 1] + ground.eye[1] - north
+    z = grid[..., 2] + bend(np.hypot(grid[..., 0], grid[..., 1])) + VIEWPOINT[2] - eye
+    level = np.hypot(x, y)
+    azimuth, elevation = np.degrees(np.arctan2(x, y)), np.degrees(np.arctan2(z - bend(level), level))
+    # The skyline so far, out along every bearing from that camera.
+    bearings, r = np.arange(100., 162., .04), np.arange(150., 7000., 4.)
+    a = np.radians(bearings)
+    px, py = west + r[:, None] * np.sin(a), north + r[:, None] * np.cos(a)
+    rise = np.degrees(np.arctan2(ground(px.ravel(), py.ravel()).reshape(px.shape) - eye - bend(r)[:, None], r[:, None]))
+    skyline = np.maximum.accumulate(rise, 0)
+    column = (azimuth - bearings[0]) / .04
+    before = map_coordinates(skyline, [(level - 45 - r[0]) / 4, column], order=1, mode='nearest')
+    near = map_coordinates(skyline[int(1500 / 4)], [column.ravel()], order=1, mode='nearest').reshape(column.shape)
+    trust = np.clip((elevation - before + .22) / .15, 0, 1) * np.clip((elevation - near - .35) / .3, 0, 1) * (level > 1600)
+    n = normals(grid)
+    n = np.stack([gaussian_filter(c, 2) for c in np.moveaxis(n, -1, 0)], -1)
+    facing = -(n[..., 0] * x + n[..., 1] * y + n[..., 2] * z) / np.sqrt(x * x + y * y + z * z)
+    trust *= np.clip((facing - .10) / .22, 0, 1)
+    # Through its lens.
+    yaw, pitch, roll = np.radians([FACE['yaw'], FACE['pitch'], FACE['roll']])
+    ahead = np.array([math.sin(yaw) * math.cos(pitch), math.cos(yaw) * math.cos(pitch), math.sin(pitch)])
+    aside = np.array([math.cos(yaw), -math.sin(yaw), 0])
+    v = np.stack([x, y, z - bend(level)], -1)
+    depth = np.maximum(v @ ahead, 1)
+    h, k = v @ aside / depth, v @ np.cross(aside, ahead) / depth
+    wide, tall = FACE['size']
+    u = .5 + FACE['focal'] * (h * math.cos(roll) + k * math.sin(roll)) / wide
+    w = .5 + FACE['focal'] * (k * math.cos(roll) - h * math.sin(roll)) / tall
+    inside = np.clip(np.minimum(u, 1 - u) / .035, 0, 1)
+    # A pine stood in front at its left edge, and more along the bottom right.
+    inside *= np.clip((u - .10) / .03, 0, 1) * (1 - np.clip((u - .80) / .04, 0, 1) * np.clip((.34 - w) / .02, 0, 1))
+    return u, w, gaussian_filter((trust * inside * (depth > 1)).astype('f4'), 1.5)
+
+
+def from_above(ground, grid):
+    """What the aerial photograph shows at each point: how much is trees, and whether it can be told
+    (not in shadow, and inside the picture)."""
+    from PIL import Image
+    from scipy.ndimage import map_coordinates
+    west, south, east, north = WINDOW
+    x, y = grid[..., 0] + ground.eye[0], grid[..., 1] + ground.eye[1]
+    cover = np.asarray(Image.open(picture('cover.png'))).astype('f4') / 255
+    look = lambda c: map_coordinates(cover[..., c], [north - y, x - west], order=1, mode='nearest')
+    within = np.clip(np.minimum(np.minimum(x - west, east - x), np.minimum(y - south, north - y)) / 120, 0, 1)
+    return look(0), look(1) * within
+
+
 def woods(x, y, z, up):
     """How wooded the ground is, 0 to 1: gentler slopes, in stands, thinning towards the high domes."""
     stands = fractal3(x / 210, y / 210, z / 210, 61, 5)
@@ -620,7 +938,7 @@ def develop(light, exposure=1.):
     v = np.where(v <= .0031308, v * 12.92, 1.055 * np.maximum(v, 1e-6) ** (1 / 2.4) - .055)
     tone = (v @ luma)[..., None]
     v = tone + (v - tone) * 1.14
-    v = v + (1 - tone) ** 3 * np.array([.060, .056, .092], 'f4') + tone ** 2 * np.array([.018, .004, -.020], 'f4')
+    v = v + (1 - tone) ** 3 * np.array([.046, .052, .074], 'f4') + tone ** 2 * np.array([.018, .004, -.020], 'f4')
     return np.clip(v, 0, 1)
 
 
@@ -631,34 +949,55 @@ def bleed(rgb, alpha):
     return rgb[nearest[0], nearest[1]]
 
 
-def terrain(part=None, scale=1., samples=28):
-    """`part`: only this much of the picture (left, right, bottom, top, 0 to 1), for tests."""
-    import bpy
-    from mathutils import Vector
-    from PIL import Image
+STRIPS, OVERLAP = 8, 24
+
+
+def layout():
+    """Works out the whole landscape once (the ground, what grows and lies on it, and the page's mesh)
+    and saves it, for the renders to take what they need from."""
     ground = Ground()
     ground.relax_walls()
     half = math.degrees(math.atan(math.tan(math.radians(BAKE['fov'] / 2)) * BAKE['width'] / BAKE['height']))
-    left, right = BAKE['yaw'] - half - 1.5, BAKE['yaw'] + half + 1.5
-    first, last = left, right
-    if part:
-        across = lambda t: BAKE['yaw'] + math.degrees(math.atan((t * 2 - 1) * math.tan(math.radians(half))))
-        first, last = across(part[0]) - 1, across(part[1]) + 1
+    first, last = BAKE['yaw'] - half - 1.5, BAKE['yaw'] + half + 1.5
     azimuths = np.arange(first, last, .03)
     grid = ground.as_seen(azimuths, 1500)
-    grid, wall = carve(grid)
+    across, height, shown = photographed(ground, grid)
+    shown = shown * (1 - in_front(grid))
+    trees, known = from_above(ground, grid)
+    carved, wall = carve(grid)
+    # Where the photograph has the real cracks and flakes, most of the made-up ones go.
+    n = normals(grid)
+    grid = grid + (carved - grid) * (1 - .72 * shown)[..., None]
+    # In their place its own, cut out of the wall as deep as the photograph tells.
+    from PIL import Image
+    from scipy.ndimage import gaussian_filter, map_coordinates
+    relief = gaussian_filter(np.asarray(Image.open(picture('face-relief.png')), 'f4') / 65535 - .5, 1.6) * RELIEF
+    depth = map_coordinates(relief, [(1 - height) * relief.shape[0] - .5, across * relief.shape[1] - .5], order=1, mode='nearest')
+    # Half Dome's face is one flat sheet, stained and finely cracked; only the pillars leaning on
+    # its left shoulder stand out.
+    along, _, on = half_dome(grid)
+    pillars = on * np.clip((.02 - along) / .08, 0, 1)
+    rough = 1 - .68 * on + 1.1 * pillars
+    ribs = pillars * wall * 4 * relief_of('columns', grid, n)
+    grid = grid + (n * (np.where(depth < 0, .75, .45) * depth * shown * wall * rough + ribs)[..., None]).astype('f4')
     up = normals(grid)[..., 2]
     wooded = woods(*np.moveaxis(grid, -1, 0), up) * (1 - wall)
+    wooded = wooded * (1 - known) + np.clip(trees * 1.7, 0, 1) * np.clip((up - .5) / .2, 0, 1) * known
+    # Half Dome itself is bare.
+    level = np.hypot(grid[..., 0], grid[..., 1])
+    bald = np.clip((grid[..., 2] - 215) / 60, 0, 1) * ((level > 4500) & (level < 6400))
+    wooded *= 1 - bald
+    distant = far_off(grid)
+    wooded = wooded * (1 - .35 * distant)
+    above = known * (1 - wall) * np.clip((up - .45) / .25, 0, 1) * (1 - .6 * distant)
 
     # Scrub and soil hold wherever it isn't steep, and give out towards the bare high domes.
     scrub = np.clip((up - .62) / .26, 0, 1) * (1 - wall) * (1 - .75 * np.clip((grid[..., 2] - 230) / 200, 0, 1))
-    # Half Dome itself is bare.
-    level = np.hypot(grid[..., 0], grid[..., 1])
-    scrub *= 1 - np.clip((grid[..., 2] - 260) / 90, 0, 1) * ((level > 4500) & (level < 6400))
+    scrub *= 1 - bald
     # A forest: spots at random over the ground, kept where it's wooded and the eye can see them.
     rng = np.random.default_rng(5)
-    count = int(2600000 * (last - first) / (right - left))
-    spots_a, spots_r = rng.uniform(first, last, count), np.sqrt(rng.uniform(CLEAN_ZONE ** 2, 8200 ** 2, count))
+    count = 4400000
+    spots_a, spots_r = rng.uniform(first, last, count), np.sqrt(rng.uniform(CLEAN_ZONE ** 2, 11200 ** 2, count))
     column = np.clip(((spots_a - first) / .03).round().astype(int), 0, len(azimuths) - 1)
     reach = np.hypot(grid[..., 0], grid[..., 1])
     rise = np.degrees(np.arctan2(grid[..., 2], reach))
@@ -671,7 +1010,7 @@ def terrain(part=None, scale=1., samples=28):
         row[mine] = np.clip(np.searchsorted(reach[:, c], spots_r[mine]), 0, grid.shape[0] - 1)
     tall = rng.uniform(11, 30, count) * rng.uniform(.75, 1, count)
     canopy = rise[row, column] + np.degrees(tall / spots_r) > skyline[row, column] - .05
-    keep = canopy & (rng.random(count) < wooded[row, column] * .95 + .012 * ((up[row, column] > .75) & (grid[row, column, 2] < 300)))
+    keep = canopy & (rng.random(count) < wooded[row, column] * .95 + .012 * ((up[row, column] > .75) & (level[row, column] < 4300)) + .05 * distant[row, column] * (up[row, column] > .6))
     places = grid[row, column][keep] - np.array([0, 0, 1.], 'f4')
     tall = tall[keep] * np.where(places[:, 2] > 250, .6, 1)
     bushes = canopy & ~keep & (rng.random(count) < .55 * scrub[row, column]) & (spots_r < 5200)
@@ -680,41 +1019,115 @@ def terrain(part=None, scale=1., samples=28):
     stones, wide = grid[row, column][loose] - np.array([0, 0, .4], 'f4'), (1.2 + 6 * rng.random(count) ** 5)[loose]
     print('trees', len(places), 'shrubs', len(shrubs), 'boulders', len(stones), flush=True)
 
-    if not part:
-        # For the page: the same surface on a coarser grid, without what no view can see, and lifted
-        # to the treetops, so the picture's trees have something to stand on along a skyline.
-        shell = grid.copy()
-        lift = np.zeros(wooded.shape, 'f4')
-        np.maximum.at(lift, (row[keep], column[keep]), tall)
-        from scipy.ndimage import maximum_filter
-        reach_across = 9
-        shell[..., 2] += np.minimum(maximum_filter(lift, (15, reach_across)), 30) * 1.05
-        rows, columns = np.arange(0, grid.shape[0], 3), np.arange(0, len(azimuths), 4)
-        page = shell[np.ix_(rows, columns)]
-        rise = np.degrees(np.arctan2(page[..., 2], np.hypot(page[..., 0], page[..., 1])))
-        faces = quads(*rise.shape)
-        seen = (rise > np.maximum.accumulate(rise, axis=0) - .8) & (rise > -26)
-        faces = faces[seen.ravel()[faces].any(axis=1)]
-        page.reshape(-1, 3).astype('<f4').tofile(at('terrain.positions'))
-        np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]]).astype('<u4').tofile(at('terrain.indices'))
-        json.dump(BAKE, open(at('bake.json'), 'w'))
-
-    scene = fresh_scene(int(BAKE['width'] * scale), int(BAKE['height'] * scale), samples)
-    material = mountain_material()
-
-    def rock(points, wall, wooded, stains, fresh, scrub):
-        mesh = add_mesh(scene, points.reshape(-1, 3), quads(*points.shape[:2]), material).data
-        for name, values in (('wall', wall), ('wooded', wooded), ('stains', stains), ('fresh', fresh), ('scrub', scrub)):
-            mesh.attributes.new(name, 'FLOAT', 'POINT').data.foreach_set('value', values.astype('f4').ravel())
-    rock(grid, wall, wooded, *stain(grid, wall), scrub)
+    # For the page: the same surface on a coarser grid, without what no view can see, and lifted
+    # to the treetops, so the picture's trees have something to stand on along a skyline.
+    shell = grid.copy()
+    lift = np.zeros(wooded.shape, 'f4')
+    np.maximum.at(lift, (row[keep], column[keep]), tall)
+    from scipy.ndimage import maximum_filter
+    reach_across = 9
+    shell[..., 2] += np.minimum(maximum_filter(lift, (15, reach_across)), 30) * 1.05
+    rows, columns = np.arange(0, grid.shape[0], 3), np.arange(0, len(azimuths), 4)
+    page = shell[np.ix_(rows, columns)]
+    rise = np.degrees(np.arctan2(page[..., 2], np.hypot(page[..., 0], page[..., 1])))
+    faces = quads(*rise.shape)
+    seen = (rise > np.maximum.accumulate(rise, axis=0) - .8) & (rise > -26)
+    faces = faces[seen.ravel()[faces].any(axis=1)]
+    page.reshape(-1, 3).astype('<f4').tofile(at('terrain.positions'))
+    np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]]).astype('<u4').tofile(at('terrain.indices'))
+    json.dump(BAKE, open(at('bake.json'), 'w'))
+    stains, fresh = stain(grid, wall)
     # The rest of the way round, coarser: out of sight, but it throws the evening's shadows.
     rest = ground.polar(np.linspace(last - .5, first + 360.5, 420),
                         np.concatenate([np.arange(CLEAN_ZONE, 3000, 25.), np.arange(3000, 8000, 60.)]))
+    small = lambda a: np.asarray(a, 'f4')
+    np.savez(at('layout.npz'), azimuths=azimuths, eye=ground.eye, rest=small(rest), grid=small(grid),
+             **{'on_' + k: small(v) for k, v in dict(wall=wall, wooded=wooded, stains=stains, fresh=fresh, scrub=scrub,
+                                                    shown=shown, above=above, rough=rough / 2, across=across, height=height).items()},
+             trees=small(np.c_[places, tall]), shrubs=small(np.c_[shrubs, low]), stones=small(np.c_[stones, wide]))
+
+
+def terrain(samples=28):
+    """The whole picture, a strip at a time, each in a process of its own: so little of the
+    landscape is in memory at once, and a run that is stopped carries on where it was."""
+    import subprocess
+    if not os.path.exists(at('layout.npz')):
+        layout()
+    width = BAKE['width']
+    whole = np.zeros((BAKE['height'], width, 5), 'f4')
+    weight = np.zeros(width, 'f4')
+    for i in range(STRIPS):
+        begin, end = max(0, i * width // STRIPS - OVERLAP), min(width, (i + 1) * width // STRIPS + OVERLAP)
+        name = f'strip{i}'
+        if not os.path.exists(at(name + '.exr')) or os.path.getmtime(at(name + '.exr')) < os.path.getmtime(at('layout.npz')):
+            print('strip', i + 1, 'of', STRIPS, flush=True)
+            subprocess.run([sys.executable, __file__, WORK, 'strip', name, f'{begin / width + 1e-7},{end / width + 1e-7},0,1', str(samples)], check=True)
+        light = read_light(name)
+        fade = np.minimum(np.minimum(np.arange(end - begin) + 1, np.arange(end - begin)[::-1] + 1) / (2 * OVERLAP), 1)
+        if begin == 0:
+            fade[:width // STRIPS // 2] = 1
+        if end == width:
+            fade[-(width // STRIPS // 2):] = 1
+        whole[:, begin:end] += light * fade[None, :, None]
+        weight[begin:end] += fade
+    np.save(at('terrain.npy'), (whole / weight[None, :, None]).astype('f2'))
+    grade()
+
+
+def picture_of(part, scale, samples, name):
+    """Renders this much of the view (left, right, bottom, top, 0 to 1)."""
+    import bpy
+    from mathutils import Vector
+    from scipy.ndimage import gaussian_filter
+    if not os.path.exists(at('layout.npz')):
+        layout()
+    plan = np.load(at('layout.npz'))
+    azimuths, eye = plan['azimuths'], plan['eye']
+    half = math.tan(math.radians(BAKE['fov'] / 2)) * BAKE['width'] / BAKE['height']
+    across = lambda t: BAKE['yaw'] + math.degrees(math.atan((t * 2 - 1) * half))
+    # A little more than is in the picture, most of it on the side the sun throws shadows from.
+    first, last = across(part[0]) - 1, across(part[1]) + 3
+    mine = slice(*np.searchsorted(azimuths, (first, last)))
+    def around(name):
+        found = plan[name]
+        bearing = np.degrees(np.arctan2(found[:, 0], found[:, 1]))
+        found = found[(bearing > first) & (bearing < last)]
+        return found[:, :3], found[:, 3]
+
+    # Half Dome behind its face is one bare slab: all of it granite as the lidar has it, with none of the made-up
+    # cliffs, nor the face's photograph, which sees it edge on and in another sun.
+    grid = plan['grid'][:, mine]
+    on = {k: plan['on_' + k][:, mine] for k in ('wall', 'wooded', 'stains', 'fresh', 'scrub', 'shown', 'above', 'rough', 'across', 'height')}
+    level, bearing = np.hypot(grid[..., 0], grid[..., 1]), np.degrees(np.arctan2(grid[..., 0], grid[..., 1]))
+    soft = lambda v: gaussian_filter(np.clip(v, 0, 1), 2)
+    slab = soft((grid[..., 2] - 100) / 50) * ((level > 4500) & (level < 6400) & (bearing > 103.5)) * soft(1 - half_dome(grid)[2])
+    # (Where it steepens the lidar's a few stray points, so its ledges fade out.)
+    steepness = normals(grid)[..., 2]
+    on['ledges'] = soft(np.maximum(on['above'], slab) * np.clip((steepness - .55) / .25, 0, 1))
+    on['above'], on['slab'] = on['above'] + (1 - on['above']) * slab, slab
+    for k in ('wall', 'shown', 'scrub'):
+        on[k] = on[k] * (1 - slab)
+
+    scene = fresh_scene(int(BAKE['width'] * scale), int(BAKE['height'] * scale), samples)
+    material = mountain_material(eye)
+
+    def rock(points, wall, wooded, stains, fresh, scrub, shown=None, above=None, rough=None, slab=None, ledges=None, across=None, height=None):
+        mesh = add_mesh(scene, points.reshape(-1, 3), quads(*points.shape[:2]), material).data
+        for name, values in (('wall', wall), ('wooded', wooded), ('stains', stains), ('fresh', fresh), ('scrub', scrub), ('shown', shown), ('above', above), ('rough', rough), ('slab', slab), ('ledges', ledges)):
+            if values is None:
+                continue
+            mesh.attributes.new(name, 'FLOAT', 'POINT').data.foreach_set('value', values.astype('f4').ravel())
+        if across is not None:
+            spot = np.stack([across, height, np.zeros_like(across)], -1).astype('f4')
+            mesh.attributes.new('spot', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', spot.ravel())
+    rock(grid, **on)
+    rest = plan['rest']
     rock(rest, np.zeros(rest.shape[:2]), np.ones(rest.shape[:2]), np.zeros(rest.shape[:2]), np.zeros(rest.shape[:2]), np.ones(rest.shape[:2]))
-    plant(scene, places, tall, collect('Trees', scanned('fir_tree_01', ('_01_a_LOD1', '_01_b_LOD1', '_01_c_LOD1')) + scanned('pine_tree_01', ('_01_a_LOD1', '_01_b_LOD1', '_01_c_LOD1'))))
-    plant(scene, shrubs, low, collect('Shrubs', scanned('shrub_02', ('_LOD1',))))
-    plant(scene, stones, wide, collect('Boulders', [item for k in ('2', '4', '6') for item in scanned('namaqualand_boulder_0' + k, ('_LOD2',), 'width')]))
-    add_light(scene, direction(**SUN), 14., (1., .47, .21), .012, 'photo', .55)
+    # (One pine, the lightest: they are half a million triangles each, and a few pixels tall.)
+    plant(scene, *around('trees'), collect('Trees', scanned('fir_tree_01', ('_01_a_LOD1', '_01_b_LOD1', '_01_c_LOD1')) + scanned('pine_tree_01', ('_01_b_LOD1',))))
+    plant(scene, *around('shrubs'), collect('Shrubs', scanned('shrub_02', ('_LOD1',))))
+    plant(scene, *around('stones'), collect('Boulders', [item for k in ('2', '4', '6') for item in scanned('namaqualand_boulder_0' + k, ('_LOD2',), 'width')]))
+    add_light(scene, direction(**SUN), 20., (1., .405, .075), .012, 'photo', .55)
     camera = bpy.data.objects.new('Bake', bpy.data.cameras.new('Bake'))
     scene.collection.objects.link(camera)
     scene.camera = camera
@@ -722,18 +1135,62 @@ def terrain(part=None, scale=1., samples=28):
     camera.data.angle_y = math.radians(BAKE['fov'])
     camera.data.clip_start, camera.data.clip_end = 10, 30000
     camera.rotation_euler = Vector(direction(BAKE['yaw'], BAKE['pitch'])).to_track_quat('-Z', 'Y').to_euler()
-    if part:
-        scene.render.use_border = scene.render.use_crop_to_border = True
-        scene.render.border_min_x, scene.render.border_max_x, scene.render.border_min_y, scene.render.border_max_y = part
-    render(scene, 'test' if part else 'terrain')
+    scene.render.use_border = scene.render.use_crop_to_border = True
+    scene.render.border_min_x, scene.render.border_max_x, scene.render.border_min_y, scene.render.border_max_y = part
+    render(scene, name)
+
+
+def test(part, scale, samples):
+    picture_of(part, scale, samples, 'test')
     grade(part)
+
+
+def sunlit_air(azimuth, elevation, away):
+    """What the air between the viewpoint and each spot sends back (r, g, b), what it lets through, and
+    how much of the first is the sun's: the evening's light, step by step, where the cliffs to the
+    west let it in. `azimuth` and `elevation` in degrees, along and down the picture; `away` in metres."""
+    from scipy.ndimage import map_coordinates
+    land, cell = Ground(), 40.
+    sun = direction(**SUN)
+    # How high the cliffs' shadow stands over each spot: whatever rises sunward of it, less the sun's slope.
+    east, north = np.meshgrid(np.arange(-500, 14500, cell), np.arange(-9000, 7000, cell))
+    flat = math.hypot(sun[0], sun[1])
+    shadow = np.full(east.shape, -1e4)
+    wide_east, wide_north = np.meshgrid(np.arange(-17000, 14500, cell), np.arange(-13500, 7000, cell))
+    heights = land(wide_east + land.eye[0], wide_north + land.eye[1]) - VIEWPOINT[2]
+    for far in np.arange(0, 16000, 40.):
+        where = [(north + sun[1] / flat * far + 13500) / cell, (east + sun[0] / flat * far + 17000) / cell]
+        shadow = np.maximum(shadow, map_coordinates(heights, where, order=1, mode='nearest') - far * sun[2] / flat)
+    way = np.stack([np.sin(np.radians(azimuth)) * np.cos(np.radians(elevation)), np.cos(np.radians(azimuth)) * np.cos(np.radians(elevation)), np.sin(np.radians(elevation))])
+    turn = np.clip((way * np.array(sun)[:, None, None]).sum(0), -1, 1)
+    # How much each kind scatters this way from the sun: molecules evenly fore and aft, haze mostly on.
+    molecules = 3 / (16 * math.pi) * (1 + turn ** 2)
+    g = .60
+    haze = (1 - g * g) / (4 * math.pi * (1 + g * g - 2 * g * turn) ** 1.5)
+    back, through, golden, steps = np.zeros((*away.shape, 3)), np.ones((*away.shape, 3)), np.zeros(away.shape), 72
+    step = away / steps
+    # The sky's part, in the colour of the light that falls from it.
+    with open(at('skylight.json')) as found:
+        sky_ = AIR['sky'] * np.array(json.load(found)) / np.array([2.692, 2.893, 4.925])
+    for k in range(steps):
+        x, y, z = way * (step * (k + .5))
+        stands = map_coordinates(shadow, [(y + 9000) / cell, (x + 500) / cell], order=1, mode='nearest')
+        # (The sun's a disc, and the air blurs its edge.)
+        lit = np.clip((z - stands) / 70 + .5, 0, 1)
+        thick = AIR['haze'] + AIR['valley'] * np.clip(-(z + 150) / 700, 0, 1.4)
+        both = AIR['blue'] + thick[..., None]
+        sent = lit[..., None] * AIR['sun'] * (AIR['blue'] * molecules[..., None] + (thick * haze)[..., None]) + sky_ * both * (.55 + .45 * lit[..., None])
+        back += through * sent * step[..., None]
+        golden += through[..., 0] * lit * step * (thick * haze + AIR['blue'][0] * molecules)
+        through *= np.exp(-both * step[..., None])
+    return back, through, golden
 
 
 def grade(part=None):
     """Finishes the terrain's render: the colour, and the evening drawn over the near slope."""
     from PIL import Image
     from scipy.ndimage import map_coordinates, median_filter
-    light = read_light('test' if part else 'terrain')
+    light = read_light('test') if part else np.load(at('terrain.npy')).astype('f4')
     alpha = light[..., 3]
     west, east, low, high = part or (0, 1, 0, 1)
     tall = math.tan(math.radians(BAKE['fov'] / 2))
@@ -748,19 +1205,29 @@ def grade(part=None):
     away = np.clip((light[..., 4] - (1 - alpha)) / np.maximum(alpha, .02), 0, 1) * MIST
     # (Needles let a few rays slip through to the far distance: the middle of nine puts those right.)
     away = median_filter(bleed(away[..., None], alpha)[..., 0], 3)
-    high = away * np.sin(np.radians(elevation))[:, None]
-    thick = away * (AIR['clear'] + AIR['valley'] * np.clip(-(high + 150) / 700, 0, 1.4))
-    through = np.exp(-thick[..., None] * np.array([.86, 1., 1.22]))
-    lit = (lit * through + (1 - through) * np.array(AIR['color'])).astype('f4')
-    rgb = develop(lit * (1 - shade * (1 - np.array([.62, .62, .72], 'f4'))), EXPOSURE)
+    # Worked out coarsely, by distance as well as place, so no far ridge's air spills over a near one's edge.
+    rows, cols = 176, 352
+    a_, e_ = np.interp(np.linspace(0, 1, cols), np.linspace(0, 1, len(azimuth)), azimuth), np.interp(np.linspace(0, 1, rows), np.linspace(0, 1, len(elevation)), elevation)
+    a_, e_ = np.meshgrid(a_, e_)
+    stops = np.array([300, 700, 1200, 1900, 2800, 3800, 5000, 6300, 8000, 10500, 14000.])
+    layers = [sunlit_air(a_, e_, np.full(a_.shape, d)) for d in stops]
+    at_ = np.stack(np.meshgrid(np.linspace(0, rows - 1, away.shape[0]), np.linspace(0, cols - 1, away.shape[1]), indexing='ij')).astype('f4')
+    deep = np.interp(away, np.concatenate([[0], stops]), np.arange(len(stops) + 1)).astype('f4')
+    def between(k, channel=None):
+        start = np.ones_like(layers[0][k]) if k == 1 else np.zeros_like(layers[0][k])
+        block = np.stack([start] + [layer[k] for layer in layers])
+        return map_coordinates((block if channel is None else block[..., channel]).astype('f4'), [deep, *at_], order=1)
+    for c in range(3):
+        lit[..., c] = lit[..., c] * between(1, c) + between(0, c)
+    golden = between(2)
+    rgb = develop(lit * (1 - shade * (1 - np.array([.62, .64, .72], 'f4'))), EXPOSURE)
     if part:
-        # Against its sky, as the page shows it.
-        photo = np.asarray(Image.open(at('sky.png'))).astype('f4') / 255
-        x, y = np.meshgrid((azimuth - 104 + 45) / 90 * SKY[0], (32 - np.maximum(elevation, 0)) / 32 * SKY[1])
-        behind = np.dstack([map_coordinates(photo[..., c], [y, x], order=1, mode='nearest') for c in range(3)])
-        rgb = rgb * alpha[..., None] + behind * (1 - alpha[..., None])
-        Image.fromarray((rgb.clip(0, 1) * 255).astype('u1')).save(at('test.png'))
+        Image.fromarray((np.dstack([rgb, alpha]).clip(0, 1) * 255).astype('u1')).save(at('test-cut.png'))
         return
+    # How much sunlit air lies before each spot, for the page to move the light in: small, and soft.
+    small = Image.fromarray(golden).resize((704, 352), Image.BOX)
+    print('sunlit air', float(golden.max()), flush=True)
+    Image.fromarray((np.asarray(small) / .012 * 255).clip(0, 255).astype('u1')).save(at('air.png'))
     # The skyline's coverage goes in the alpha, kept off zero so no colour is lost there.
     Image.fromarray((np.dstack([rgb, .15 + .85 * alpha]).clip(0, 1) * 255).astype('u1')).save(at('terrain.png'))
 
@@ -770,140 +1237,6 @@ def grade(part=None):
 SEAT = (-.5595, -1.2617, -12.2131)
 FIGURE = ((-.181638, 0, -.934447, -.714625), (0, .951936, 0, -.496936), (.934447, 0, -.181638, -12.616507), (0, 0, 0, 1))
 HEADING = (-.27249, -.96216)
-# How far it reaches from his seat: left and right across the view, towards the camera and out.
-REACH = dict(left=5.6, right=18., near=8.5, out=1.9)
-SHELF_TEXTURE = (4096, 2048)
-
-
-def photo_height(name, size, turn=0.):
-    """A scanned surface's height as a function of place (metres), -.5 to .5, repeating every `size`."""
-    from PIL import Image
-    from scipy.ndimage import map_coordinates
-    Image.MAX_IMAGE_PIXELS = None
-    path = next(scan(f'{name}_disp.{end}') for end in ('png', 'jpg') if os.path.exists(scan(f'{name}_disp.{end}')))
-    picture = np.asarray(Image.open(path).resize((2048, 2048))).astype('f4')
-    picture = picture if picture.ndim == 2 else picture[..., 0]
-    low, high = np.percentile(picture, (1, 99))
-    picture = np.clip((picture - low) / (high - low), 0, 1) - .5
-
-    def height(a, b):
-        x, y = a * math.cos(turn) - b * math.sin(turn), a * math.sin(turn) + b * math.cos(turn)
-        return map_coordinates(picture, [-y / size * 2048, x / size * 2048], order=1, mode='wrap')
-    return height
-
-
-def shelf(figure_path, scale=1.):
-    """The ledge he sits on: sculpted broadly here, and in its detail by displacing millions of points
-    with scanned rock. The page gets a light mesh, wearing the dense one's colour, light and normals."""
-    import bpy
-    from mathutils import Matrix, Vector
-    from PIL import Image
-    from scipy.ndimage import gaussian_filter, map_coordinates
-    up_z = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # the page's y-up into Blender
-    out, across = Vector((HEADING[0], HEADING[1])), Vector((-HEADING[1], HEADING[0]))
-    width, depth = REACH['left'] + REACH['right'], REACH['near'] + REACH['out']
-
-    # Heights on a grid over the whole ledge: a level sheet, rounding off at its far lip and left end.
-    step = .0125 / min(scale, 1.)
-    u, v = np.arange(-REACH['left'], REACH['right'], step), np.arange(-REACH['near'], REACH['out'], step)
-    a, b = np.meshgrid(u, v)
-    fbm = lambda size, seed, octaves=5, stretch=1.: fractal3(a / size + 50, b / size * stretch + 50, np.full_like(a, .5), seed, octaves) - .5
-    wave = 1.1 * fbm(3.6, 1, 6)
-    far, side = (REACH['out'] + wave - .35 - b) / 1.5, (a + REACH['left'] - .5 + 1.3 * fbm(2.6, 2, 6)) / 2.4
-    inside = 1 - np.hypot(np.maximum(0, 1 - far), np.maximum(0, 1 - side))
-    lip = np.where(inside > 0, -.62 * (1 - np.minimum(inside, 1)) ** 2.2, -.62 + 5.5 * np.minimum(inside, 0))
-    z = lip + .34 * fbm(5.5, 3, 5, 1.5)
-    # Sheets that have flaked away, their edges broken along the rock's own grain.
-    plates = photo_height('marble_cliff_05', 11., .5)(a, b)
-    for size, offset, drop, seed in ((4.6, .10, .17, 9), (3.1, .16, .10, 23), (2.0, .19, .06, 31)):
-        sheet = fbm(size, seed, 6, 2.1) + .10 * plates
-        z -= drop / (1 + np.exp(np.clip(-(sheet - offset) * 90, -40, 40)))
-    # The scans themselves, big to small.
-    z += .13 * plates + .075 * photo_height('marble_cliff_05', 4.3, 2.0)(a, b) + .040 * photo_height('rock_boulder_dry', 2.3, .9)(a, b)
-    z += .013 * photo_height('rock_boulder_dry', .85, 2.6)(a, b)
-    # Flattened and level where he sits.
-    by_him = np.exp(-((a / 1.0) ** 2 + (b / .75) ** 2) ** 2)
-    level = float((z * by_him).sum() / by_him.sum())
-    z = (z - level) * (1 - .80 * by_him)
-
-    place = lambda heights, a, b: np.stack([SEAT[0] + across.x * a + out.x * b, SEAT[1] + .015 + heights, SEAT[2] + across.y * a + out.y * b], -1)
-    # The page's mesh: the same shape without its finest grain, rows bunched at the lip, where it turns.
-    pu = np.concatenate([np.linspace(-REACH['left'], 6, 330), np.linspace(6, REACH['right'] - step, 90)[1:]])
-    pv = REACH['out'] - step - (depth - 2 * step) * np.linspace(0, 1, 190) ** 1.4
-    pa, pb = np.meshgrid(pu, pv)
-    coarse = map_coordinates(gaussian_filter(z, .018 / step), [(pb + REACH['near']) / step, (pa + REACH['left']) / step], order=1, mode='nearest')
-    place(coarse, pa, pb).astype('<f4').reshape(-1, 3).tofile(at('shelf.positions'))
-    np.stack([(pa + REACH['left']) / width, (pb + REACH['near']) / depth], -1).astype('<f4').reshape(-1, 2).tofile(at('shelf.uvs'))
-    faces = quads(*pa.shape)
-    # Counter-clockwise from above.
-    np.concatenate([faces[:, [0, 2, 1]], faces[:, [0, 3, 2]]]).astype('<u4').tofile(at('shelf.indices'))
-
-    scene = fresh_scene(*(int(v * scale) for v in SHELF_TEXTURE), 48)
-    n = Nodes('Granite')
-    surface, flat, output = n.add('ShaderNodeBsdfDiffuse'), n.add('ShaderNodeEmission'), n.add('ShaderNodeOutputMaterial')
-    weathered, _ = n.scan('rock_boulder_dry', 2.3, .9)
-    small, _ = n.scan('rock_boulder_dry', .85, 2.6)
-    broken, _ = n.scan('marble_cliff_05', 4.3, 2.0)
-    broad, _ = n.scan('marble_cliff_05', 11., .5)
-    rock = n.tint(weathered, .8, 1.0)
-    for layer, much, lift in ((broken, .6, 1.8), (broad, .5, 1.8), (small, .35, 2.0)):
-        rock = n.mix(much, rock, n.mix(1., n.tint(layer, .5, 1.), (lift, lift, lift, 1), 'MULTIPLY'), 'MULTIPLY')
-    # Dirt settles in its hollows.
-    dirt = n.add('ShaderNodeAttribute', attribute_name='hollow').outputs['Fac']
-    color = n.mix(n.math('MULTIPLY', dirt, .75), rock, (.085, .066, .048, 1))
-    surface.inputs[0].default_value = (1, 1, 1, 1)
-    n.put(surface.outputs[0], output.inputs[0])
-    dense = place(z, a, b).astype('f4').reshape(-1, 3)
-    mesh = add_mesh(scene, np.stack([dense[:, 0], -dense[:, 2], dense[:, 1]], -1), quads(*a.shape), n.material).data
-    hollow = np.clip((gaussian_filter(z, .10 / step) - z) / .030, 0, 1) + .6 * np.clip((gaussian_filter(z, .03 / step) - z) / .010, 0, 1)
-    mesh.attributes.new('hollow', 'FLOAT', 'POINT').data.foreach_set('value', np.clip(hollow, 0, 1).astype('f4').ravel())
-
-    # He casts his shadow, but isn't in the picture.
-    before = set(scene.objects)
-    bpy.ops.import_scene.gltf(filepath=figure_path)
-    bpy.context.view_layer.update()
-    for item in set(scene.objects) - before:
-        if item.parent is None:
-            item.matrix_world = up_z @ Matrix(FIGURE) @ up_z.inverted() @ item.matrix_world
-        item.visible_camera = False
-    # The two lights each in their own colour, on white rock, so one render holds how much of each
-    # reaches every spot: the sun in red (pi, so 1 is full on), the open sky in blue.
-    toward_sun = Vector((-out.x * .75 + across.x * .62, out.y * .75 - across.y * .62, .30))
-    add_light(scene, toward_sun, math.pi, (1., 0., 0.), .02, (0., 0., 1.), 1.)
-
-    # Straight down onto it: pictures that map back by position.
-    camera = bpy.data.objects.new('Top', bpy.data.cameras.new('Top'))
-    scene.collection.objects.link(camera)
-    scene.camera = camera
-    camera.data.type = 'ORTHO'
-    camera.data.sensor_fit = 'HORIZONTAL'
-    camera.data.ortho_scale = width
-    scene.render.pixel_aspect_y = depth / width * SHELF_TEXTURE[0] / SHELF_TEXTURE[1]
-    if scene.render.pixel_aspect_y < 1:
-        scene.render.pixel_aspect_x, scene.render.pixel_aspect_y = 1 / scene.render.pixel_aspect_y, 1
-    middle = across * (width / 2 - REACH['left']) + out * (REACH['out'] - depth / 2)
-    turn = math.atan2(-across.y, across.x)
-    camera.matrix_world = Matrix.Translation((SEAT[0] + middle.x, -(SEAT[2] + middle.y), 20)) @ Matrix.Rotation(turn, 4, 'Z')
-
-    def save(name, light, encode):
-        Image.fromarray((encode(bleed(light[..., :3], light[..., 3])).clip(0, 1) * 255 + .5).astype('u1')).save(at(name + '.png'))
-    light = render(scene, 'shelf-light')
-    # As square roots, which keeps the shadows' steps fine.
-    save('shelf-light', light, lambda v: np.sqrt(np.maximum(v[..., [0, 2, 1]] * (1, 1, 0), 0)))
-    # Then the rock itself, unlit: its colour, and which way its surface faces.
-    scene.cycles.samples, scene.cycles.use_denoising = 12, False
-    n.put(flat.outputs[0], output.inputs[0])
-    n.put(color, flat.inputs[0])
-    save('shelf-color', render(scene, 'shelf-color'), lambda v: v ** (1 / 2.2))
-    halve, shift = n.add('ShaderNodeVectorMath', operation='SCALE'), n.add('ShaderNodeVectorMath', operation='ADD')
-    n.put(n.position.outputs['Normal'], halve.inputs[0])
-    halve.inputs['Scale'].default_value, shift.inputs[1].default_value = .5, (.5, .5, .5)
-    n.put(halve.outputs[0], shift.inputs[0])
-    n.put(shift.outputs[0], flat.inputs[0])
-    # Into the page's axes: its z is Blender's -y.
-    save('shelf-normal', render(scene, 'shelf-normal'), lambda v: np.dstack([v[..., 0], 1 - v[..., 1], v[..., 2]]))
-
-
 def figure(figure_path):
     """How much of the sun and of the open sky reaches each point of him, sitting on the shelf: two
     bytes a vertex, in the model's own order (square roots; the sun's is its visibility alone)."""
@@ -932,7 +1265,7 @@ def figure(figure_path):
     him.data.materials.clear()
     him.data.materials.append(n.material)
     out, across = Vector((HEADING[0], HEADING[1])), Vector((-HEADING[1], HEADING[0]))
-    toward_sun = Vector((-out.x * .75 + across.x * .62, out.y * .75 - across.y * .62, .30)).normalized()
+    toward_sun = Vector((-out.x * .66 + across.x * .72, out.y * .66 - across.y * .72, .34)).normalized()  # build-ledge.py's SUN
     add_light(scene, toward_sun, math.pi, (1., 0., 0.), .02, (0., 0., 1.), 1.)
     baked = him.data.color_attributes.new('light', 'FLOAT_COLOR', 'POINT')
     him.data.color_attributes.active_color = baked
@@ -957,52 +1290,71 @@ def figure(figure_path):
     (light * 255 + .5).astype('u1').tofile(at('figure.light'))
 
 
-def grain():
-    """The scanned boulder close up, for tiling over the shelf: its fine slopes (across and along, in
-    red and green) and its light and dark (blue)."""
-    from PIL import Image
+# What of the captured sunset the page wears: how far round it from (degrees of its own), and how far up
+# ours. It's drawn in, to twice as much sky across the picture as there'd be, so its clouds are whole.
+# One evening has one sun. The capture's stands 185.6 round it, and is turned to where the mountains' does
+# (SUN, behind the viewer), so the view is of the side facing it: never pick a prettier side than that.
+# Shown twice as wide as life, so its clouds are seen whole; `middle` falls at bearing 107.5.
+SUNSET = dict(sun=185.6, low=-1., high=24., floor=2., up=2.75, size=(3584, 1408), exposure=.62)
+SUNSET['middle'] = SUNSET['sun'] - (SUN['azimuth'] - 107.5)
+
+
+def skylight():
+    """The evening of sky(), all round and unflattened, as light for the land: in the colours it's shown in, and
+    as strong as the sun's strength was set against. Writes skylight.exr, and what falls from it in all, by colour."""
+    import OpenEXR
     from scipy.ndimage import gaussian_filter
-    load = lambda kind: np.asarray(Image.open(next(scan(f'rock_boulder_dry_{kind}.{end}') for end in ('jpg', 'png') if os.path.exists(scan(f'rock_boulder_dry_{kind}.{end}')))).convert('RGB').resize((1024, 1024), Image.LANCZOS)).astype('f4') / 255
-    slope, tone = load('nor'), load('diff').mean(-1)
-    # Only what's fine: the broad shapes are in the shelf's own maps.
-    tone = tone / np.maximum(gaussian_filter(tone, 40, mode='wrap'), .05) * .5
-    fine = lambda v: v - gaussian_filter(v, 40, mode='wrap') + .5
-    Image.fromarray((np.dstack([fine(slope[..., 0]), fine(slope[..., 1]), tone]).clip(0, 1) * 255 + .5).astype('u1')).save(at('grain.png'))
+    channels = OpenEXR.File(scan('EveningSkyHDRI022B_8K_HDR.exr')).channels()
+    photo = (channels['RGB'] if 'RGB' in channels else channels['RGBA']).pixels[..., :3].astype('f4')
+    rows, columns = photo.shape[0] // 4, photo.shape[1] // 4
+    light = photo[:rows * 4, :columns * 4].reshape(rows, 4, columns, 4, 3).mean((1, 3)).clip(1e-4)
+    warmth = light[..., 0] / light[..., 2]
+    nearby = gaussian_filter(warmth, 90, mode=('nearest', 'wrap'))
+    ember = np.clip(np.clip((warmth - .62) / .62, 0, 1) * .75 + np.clip((warmth / nearby - 1) / .22, 0, 1) * .55, 0, 1)[..., None]
+    light = light * (np.array([.52, .60, 1.12], 'f4') * (1 - ember) + np.array([2.15, .95, .34], 'f4') * ember)
+    up = (math.pi / 2 - (np.arange(rows) + .5) / rows * math.pi)[:, None, None]
+    share = np.cos(up) * np.maximum(np.sin(up), 0) * (math.pi / rows) * (2 * math.pi / columns)
+    falls = (light * share).sum((0, 1))
+    much = 3.0 / float(falls @ np.array([.2126, .7152, .0722]))
+    OpenEXR.File({'type': OpenEXR.scanlineimage}, {'RGB': (light * much).astype('f4')}).write(at('skylight.exr'))
+    with open(at('skylight.json'), 'w') as out:
+        json.dump([round(float(v), 4) for v in falls * much], out)
+    print('sky light', falls * much, flush=True)
 
 
 def sky():
-    """The stretch of the photographed sky that the page can see, graded like the mountains."""
-    import bpy
+    """A real evening's sky (ambientCG's EveningSkyHDRI022B, CC0), with nothing in it but high, thin
+    cloud lit from under: graded as embers over blue. The far sky, which all but keeps still.
+    Low clouds are worked out live before it (yosemiteClouds.js), so it must have none of its own."""
+    import OpenEXR
     from PIL import Image
     from scipy.ndimage import gaussian_filter, map_coordinates
-    photo = bpy.data.images.load(scan('sky_16k.hdr'))
-    columns, rows = photo.size
-    pixels = np.empty(columns * rows * 4, 'f4')
-    photo.pixels.foreach_get(pixels)
-    pixels = pixels.reshape(rows, columns, 4)
-    bearing, up = np.meshgrid(np.radians(104 + np.linspace(-45, 45, SKY[0]) + SKY_TURN + SKY_SHIFT), np.radians(np.linspace(32, 0, SKY[1])))
-    # Blender's own way round, as it lit the mountains.
-    u = np.arctan2(np.cos(bearing), -np.sin(bearing)) / (2 * math.pi) + .5
-    at_x, at_y = u * columns - .5, np.maximum(up / math.pi + .5, .5 + 1.5 / rows) * rows - .5
-    light = np.dstack([map_coordinates(pixels[..., c], [at_y, at_x], order=1, mode='wrap') for c in range(3)])
-    # The evening's glow lies along the horizon in the haze, in front of the furthest cloud; the
-    # clouds' undersides take its pink, and their shade the blue above.
-    height = np.degrees(up)[..., None]
-    tone = light.mean(-1, keepdims=True).astype('f4')
-    # Contrast about the sky's own local brightness, so every cloud keeps its shape.
-    around = gaussian_filter(tone[..., 0], 260, mode='nearest')[..., None]
-    shape = np.clip(tone / around, .4, 2.2) ** 1.9
-    light = light / tone * (around * .35 + .62) * shape
-    lit = np.clip((shape - .75) / .7, 0, 1)
-    light = light * (np.array([.86, .87, 1.04]) * (1 - lit) + np.array([1.42, .94, .90]) * lit)
-    overhead = np.clip((height - 3) / 22, 0, 1) ** .8
-    light = light * (1 - overhead * np.array([.58, .48, .28]))
-    glow = np.array([1.62, .84, .80]) * np.clip(height / 2.2 + .55, 0, 1) + np.array([-.10, .02, .16]) * np.clip(1 - height / 2.2, 0, 1)
-    veil = .66 * np.exp(-np.maximum(height - 1.0, 0) / 3.4)
-    light = (light * (1 - veil) + glow * veil).astype('f4')
-    graded = develop(light, SKY_EXPOSURE)
+    channels = OpenEXR.File(scan('EveningSkyHDRI022B_8K_HDR.exr')).channels()
+    photo = (channels['RGB'] if 'RGB' in channels else channels['RGBA']).pixels[..., :3].astype('f4')
+    rows, columns = photo.shape[:2]
+    width, height = SUNSET['size']
+    round_ = SUNSET['middle'] + np.linspace(-90, 74, width)
+    up = np.linspace(SUNSET['high'], SUNSET['low'], height)[:, None]
+    above = np.broadcast_to(SUNSET['floor'] + (up - SUNSET['low']) * SUNSET['up'], (height, width))
+    at_ = [(90 - above) / 180 * rows - .5, np.broadcast_to(round_ / 360 * columns - .5, above.shape)]
+    light = np.dstack([map_coordinates(photo[..., c], at_, order=3, mode='grid-wrap') for c in range(3)]).clip(1e-3)
+    size = width / 3584
+    tone = light @ np.array([.3, .5, .2], 'f4')
+    around = gaussian_filter(tone, 170 * size, mode='nearest')
+    # Every cloud keeps its shape, under an even evening.
+    shape = np.clip(tone / around, .4, 3.) ** 2.1
+    warmth = light[..., 0] / light[..., 2]
+    nearby = gaussian_filter(warmth, 260 * size, mode='nearest')
+    ember = np.clip(np.clip((warmth - .62) / .62, 0, 1) * .75 + np.clip((warmth / nearby - 1) / .22, 0, 1) * .55, 0, 1)[..., None]
+    light = light / tone[..., None] * (shape * around ** .40)[..., None]
+    light = light * (np.array([.52, .60, 1.12]) * (1 - ember) + np.array([2.15, .95, .34]) * ember)
+    # Deeper blue overhead, warmer low down.
+    light = light * (1 - np.clip((up - 5) / 14, 0, 1)[..., None] * np.array([.55, .45, .22]) * (1 - ember))
+    light = light * (1 + np.exp(-np.maximum(up + 1, 0) / 5.)[..., None] * np.array([.95, .18, -.40]))
+    graded = develop(light.astype('f4'), SUNSET['exposure'])
     Image.fromarray((graded * 255 + np.random.default_rng(1).random(graded.shape)).clip(0, 255).astype('u1')).save(at('sky.png'))
 
 
-{'fetch': fetch, 'scans': scans, 'terrain': terrain, 'grade': grade,
- 'test': lambda: terrain([float(v) for v in sys.argv[3].split(',')], float(sys.argv[4]), int(sys.argv[5])), 'shelf': lambda: shelf(sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 1.), 'grain': grain, 'figure': lambda: figure(sys.argv[3]), 'sky': sky}[STAGE]()
+{'fetch': fetch, 'photos': photos, 'relief': face_relief, 'scans': scans, 'layout': layout, 'terrain': terrain, 'grade': grade,
+ 'strip': lambda: picture_of([float(v) for v in sys.argv[4].split(',')], 1., int(sys.argv[5]), sys.argv[3]),
+ 'test': lambda: test([float(v) for v in sys.argv[3].split(',')], float(sys.argv[4]), int(sys.argv[5])), 'figure': lambda: figure(sys.argv[3]), 'skylight': skylight, 'sky': sky}[STAGE]()

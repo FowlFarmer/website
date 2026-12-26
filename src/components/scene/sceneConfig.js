@@ -79,9 +79,10 @@ export const BACKDROP_COVER_OVERSCAN = 1.045;
 export const BACKDROP_COVER_MAX_SCALE = 256;
 export const BACKDROP_COVER_POINTER_STEPS = [-1, 0, 1];
 export const BACKDROP_COVER_BOB_STEPS = [-1, 0, 1];
-// Desktop renders at up to 1.5 pixels per CSS pixel: full Retina (2) cost roughly twice the GPU
-// time in every layer (measured with the frame meter's audit) for a barely visible difference.
-export const DESKTOP_PIXEL_RATIO_CAP = 1.5;
+// Desktop renders at up to 2 pixels per CSS pixel, a Retina screen's own: the owner's choice, for the
+// view on the quests page. It costs roughly twice the GPU time of 1.5 (measured with the frame
+// meter's audit), and a device that can't keep up drops to 30 frames a second (below).
+export const DESKTOP_PIXEL_RATIO_CAP = 2;
 // How early (ms) a frame can come and still count against the frame cap.
 export const FRAME_SLACK_MS = 2;
 // Every device starts at 60 frames a second, phones included, and drops to 30 if it can't keep up

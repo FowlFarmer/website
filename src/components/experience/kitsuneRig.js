@@ -108,7 +108,11 @@ const SHELF_DROP = 1.3;
 // How wide the shelf is on phones, of its full width.
 const PHONE_SHELF_WIDTH = 0.46;
 // Towards the sun when he's on the Yosemite shelf (metres).
-const SHELF_SUN = new THREE.Vector3(8, 3.0, 5.53);
+const SHELF_SUN = new THREE.Vector3(8.73, 3.4, 4.39);
+// The glow each tail throws on the shelf (yosemiteLedge.js): how strong, and which of its joints it
+// comes from, low enough to pool round him.
+const TAIL_GLOW = 0.24;
+const TAIL_GLOW_NODE = 5;
 // Mouse sway: how far the camera turns about its target with the pointer at the window's edge
 // (radians), and how quickly it follows. Across, it runs evenly from -2.5° at the left edge to 17.5°
 // at the right, so the rightmost tails come into view.
@@ -116,6 +120,12 @@ const SWAY_YAW_LEFT = THREE.MathUtils.degToRad(-2.5);
 const SWAY_YAW_RIGHT = THREE.MathUtils.degToRad(17.5);
 const SWAY_PITCH = THREE.MathUtils.degToRad(1.2);
 const SWAY_EASE = 3;
+// On the Yosemite shelf the mountains turn with this camera (`look`), so it's a smaller swing, the
+// same each way from where the pointer's middle has always held it, and it gathers and settles
+// like something with weight.
+const SHELF_YAW = THREE.MathUtils.degToRad(7.5);
+const SHELF_SWING = THREE.MathUtils.degToRad(3.8);
+const SHELF_EASE = 6;
 
 // Its files, from three.js's file cache when sceneFiles.js has downloaded them ahead.
 export function loadKitsuneAssets(loader, urls = KITSUNE_URLS) {
@@ -272,7 +282,7 @@ function wearShade(mesh, shade) {
         reflectedLight.indirectDiffuse *= vShade.y * 1.25;
         // The bright sky ahead of him, catching his edges.
         float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.5);
-        reflectedLight.indirectSpecular += vec3(0.50, 0.34, 0.40) * rim * vShade.y * 0.55;`);
+        reflectedLight.indirectSpecular += vec3(0.48, 0.38, 0.28) * rim * vShade.y * 0.55;`);
   };
 }
 
@@ -293,8 +303,8 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 0.5, far: 40 });
   sun.shadow.bias = -0.00015;
   sun.shadow.normalBias = 0.025;
-  // On the shelf: the violet sky from above, and the sun's warmth off the granite from below.
-  root.add(sun, sun.target, shelf ? new THREE.HemisphereLight(0x9f95ea, 0x8a5038, 1.35) : new THREE.HemisphereLight(0xb9c9ff, 0x302d43, 1.25));
+  // On the shelf: the blue sky from above, and the sun's warmth off the granite from below.
+  root.add(sun, sun.target, shelf ? new THREE.HemisphereLight(0x93a8dc, 0x8a5a34, 1.3) : new THREE.HemisphereLight(0xb9c9ff, 0x302d43, 1.25));
 
   // Keria and his tails, moved as one by the placement. The tail physics runs in this group's own
   // frame, so it doesn't care where the group is.
@@ -322,9 +332,9 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   sun.target.position.copy(frame.torso);
   sun.position.copy(frame.torso).addScaledVector(frame.forward, 4).addScaledVector(frame.side, 7).addScaledVector(frame.up, 6);
   if (shelf) {
-    // The same low sun that lights the shelf (build-yosemite.py): behind the camera, to its right.
-    sun.color.set(0xff9a62);
-    sun.intensity = 4.2;
+    // The same low sun that lights the shelf (build-ledge.py): behind the camera, well to its right.
+    sun.color.set(0xffa050);
+    sun.intensity = 4.4;
     sun.position.copy(frame.torso).add(SHELF_SUN);
   }
 
@@ -379,6 +389,20 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
     if (child.isMesh) { child.material.fog = false; child.material.toneMapped = false; }
   });
   root.add(cliff);
+  // The shelf's own lights from the tails, if it takes them.
+  let glows = null;
+  let breeze = null; // its grass's clock
+  shelf?.traverse((child) => {
+    const { tailAt, clock } = child.material?.uniforms ?? {};
+    if (tailAt) glows = child.material.uniforms;
+    if (clock) breeze = clock;
+  });
+  const glowColors = TAIL_ROLES.map(({ palette }) => palette.reduce((sum, patch) => {
+    const { color, share } = typeof patch === 'string' ? { color: patch, share: 1 } : patch;
+    // White is held back, as in the tails themselves; black gives nothing.
+    const { r, g, b } = new THREE.Color(color).multiplyScalar(share * (COLOR_TUNING[color]?.strength ?? 1));
+    return sum.add(new THREE.Vector3(r, g, b));
+  }, new THREE.Vector3()));
 
   const focus = frame.anchor.clone().addScaledVector(frame.back, 0.25 * scale).addScaledVector(frame.up, 0.22 * TAIL_LENGTH);
 
@@ -528,24 +552,46 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   const sway = new THREE.Vector2();
   const swayGoal = new THREE.Vector2();
   const setSway = (x, y) => swayGoal.set(x, y);
-
-  // `still` holds the tails where they are (the glow still eases), for baking stills of them.
-  const update = (step, now, { still = false } = {}) => {
-    // A bad or backwards step (a stalled or restarted clock) must not reach the physics or the glow:
-    // one invalid value in the tails' light is smeared over the whole picture by the bloom.
-    const seconds = Number.isFinite(step) ? Math.max(step, 0) : 0;
-    // Mouse sway: the camera turns a little about its target, following the pointer.
-    sway.lerp(swayGoal, Math.min(seconds * SWAY_EASE, 1));
+  const swayLead = new THREE.Vector2();
+  // Which way the camera looks, against its held pose: how far it has turned right and up
+  // (radians), and the sway behind that (-1 to 1). For the backdrop to turn with it.
+  const look = { across: 0, up: 0, x: 0, y: 0 };
+  const facing = (offset) => ({ across: Math.atan2(-offset.x, offset.z), up: Math.asin(-offset.y / offset.length()) });
+  const turnedBy = (x, y) => {
     const offset = base.clone().sub(target);
     const right = new THREE.Vector3().crossVectors(offset, camera.up).normalize();
-    const yaw = THREE.MathUtils.lerp(SWAY_YAW_LEFT, SWAY_YAW_RIGHT, (sway.x + 1) / 2);
-    offset.applyAxisAngle(camera.up, yaw).applyAxisAngle(right, sway.y * SWAY_PITCH);
+    const yaw = shelf ? SHELF_YAW + x * SHELF_SWING : THREE.MathUtils.lerp(SWAY_YAW_LEFT, SWAY_YAW_RIGHT, (x + 1) / 2);
+    return offset.applyAxisAngle(camera.up, yaw).applyAxisAngle(right, y * SWAY_PITCH);
+  };
+  const held = facing(turnedBy(0, 0));
+  const heldView = { position: target.clone().add(turnedBy(0, 0)), target: target.clone() };
+  // Mouse sway: the camera turns a little about its target, following the pointer.
+  const turnCamera = (seconds) => {
+    if (shelf) {
+      const share = 1 - Math.exp(-seconds * SHELF_EASE);
+      swayLead.lerp(swayGoal, share);
+      sway.lerp(swayLead, share);
+    } else sway.lerp(swayGoal, Math.min(seconds * SWAY_EASE, 1));
+    const offset = turnedBy(sway.x, sway.y);
     camera.position.copy(target).add(offset);
     camera.lookAt(target);
     camera.updateMatrixWorld();
+    const now = facing(offset);
+    Object.assign(look, { across: now.across - held.across, up: now.up - held.up, x: sway.x, y: sway.y });
+    return look;
+  };
+
+  // `still` holds the tails where they are (the glow still eases), for baking stills of them.
+  // `turned`: the camera has already been turned this frame (turnCamera).
+  const update = (step, now, { still = false, turned = false } = {}) => {
+    // A bad or backwards step (a stalled or restarted clock) must not reach the physics or the glow:
+    // one invalid value in the tails' light is smeared over the whole picture by the bloom.
+    const seconds = Number.isFinite(step) ? Math.max(step, 0) : 0;
+    if (!turned) turnCamera(seconds);
 
     if (!still) {
       physics.update(seconds);
+      if (breeze) breeze.value += Math.min(seconds, 0.1);
       hoverShells.forEach((shell, index) => shell.userData.update(physics.chains[index]));
     }
     tailMaterials.forEach((material, index) => {
@@ -559,6 +605,11 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
       if (!Number.isFinite(uniforms.hoverAmount.value)) uniforms.hoverAmount.value = 0;
       const boost = index === highlighted && index !== hovered ? 1 + (highlightBoost - 1) * uniforms.hoverAmount.value : 1;
       uniforms.intensity.value = restGlow * boost;
+      if (glows) {
+        // Brighter while it's hovered or highlighted, as the tail is.
+        glows.tailAt.value[index].copy(physics.chains[index].points[TAIL_GLOW_NODE]).applyMatrix4(tailGroup.matrixWorld);
+        glows.tailColor.value[index].copy(glowColors[index]).multiplyScalar(TAIL_GLOW * restGlow * boost * (1 + uniforms.hoverAmount.value));
+      }
     });
     if (colliders) {
       const array = colliders.geometry.attributes.position.array;
@@ -598,7 +649,7 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   };
 
   return {
-    root, camera, base, target, setPlacement, setAspect, setPhoneView, pointer, hits, setSway, update, lookAtHim, dispose,
+    root, camera, base, target, seat, heldView, setPlacement, setAspect, setPhoneView, pointer, hits, setSway, turnCamera, update, lookAtHim, dispose,
     // The tails' invisible hover shells, in tail order (for baking the stills' hover map).
     hoverShells,
     clearHover: () => setHovered(-1),

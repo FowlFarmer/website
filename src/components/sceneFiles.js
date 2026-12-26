@@ -1,6 +1,6 @@
 import { reportProgress, setStage } from '../bootLoader.js';
 import { SEATED_KITSUNE_URLS } from './experience/kitsuneFiles.js';
-import { YOSEMITE_FIGURE_LIGHT_URL, YOSEMITE_SHELF_URL, yosemiteShelfUrls, yosemiteUrls } from './scene/yosemiteFiles.js';
+import { YOSEMITE_FIGURE_LIGHT_URL, YOSEMITE_GRASS_URL, YOSEMITE_SHELF_URL, yosemiteShelfUrls, yosemiteUrls } from './scene/yosemiteFiles.js';
 
 // The 3D scene's files, downloaded apart from the scene itself: they start with the page (beside
 // the still backdrop), keep going if the page settles for 3D off (SceneBackground.jsx decides, from
@@ -21,19 +21,17 @@ const EXPECTED_BYTES = {
   '/models/kitsune/keria.glb': 2107476,
   '/models/kitsune/tail.glb': 29504,
   '/models/yosemite/figure-light.bin': 158004,
-  '/models/yosemite/grain.webp': 88534,
-  '/models/yosemite/shelf-color-mobile.webp': 134748,
-  '/models/yosemite/shelf-color.webp': 463402,
-  '/models/yosemite/shelf-light-mobile.webp': 164868,
-  '/models/yosemite/shelf-light.webp': 444748,
-  '/models/yosemite/shelf-normal-mobile.webp': 204584,
-  '/models/yosemite/shelf-normal.webp': 365390,
-  '/models/yosemite/shelf.glb': 189988,
-  '/models/yosemite/sky-mobile.webp': 37286,
-  '/models/yosemite/sky.webp': 98254,
-  '/models/yosemite/terrain-mobile.webp': 248586,
-  '/models/yosemite/terrain.glb': 214864,
-  '/models/yosemite/terrain.webp': 690648,
+  '/models/yosemite/grass.bin': 356112,
+  '/models/yosemite/shelf-facing-mobile.webp': 115512,
+  '/models/yosemite/shelf-facing.webp': 321950,
+  '/models/yosemite/shelf-lit-mobile.webp': 401796,
+  '/models/yosemite/shelf-lit.webp': 2159162,
+  '/models/yosemite/shelf.glb': 356508,
+  '/models/yosemite/sky-mobile.webp': 32784,
+  '/models/yosemite/sky.webp': 218208,
+  '/models/yosemite/terrain-mobile.webp': 266032,
+  '/models/yosemite/terrain.glb': 215436,
+  '/models/yosemite/terrain.webp': 1087750,
 };
 // Their names under the loading screen's percentage while they download.
 const STAGE_NAMES = [
@@ -52,7 +50,7 @@ export function sceneFileUrls({ mobile, rider = '512' }) {
     '/models/lawson/lawson-mobile.glb',
     `/models/cherry-blossom/bicycle-rider-${rider}.glb`,
     '/models/lawson/dawn-environment.hdr',
-    ...SEATED_KITSUNE_URLS, YOSEMITE_SHELF_URL, YOSEMITE_FIGURE_LIGHT_URL, ...yosemiteShelfUrls(mobile), ...Object.values(yosemiteUrls(mobile)),
+    ...SEATED_KITSUNE_URLS, YOSEMITE_SHELF_URL, YOSEMITE_GRASS_URL, YOSEMITE_FIGURE_LIGHT_URL, ...yosemiteShelfUrls(mobile), ...Object.values(yosemiteUrls(mobile)),
   ];
 }
 

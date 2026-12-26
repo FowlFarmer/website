@@ -31,6 +31,7 @@ import { loadKitsuneStage } from './scene/kitsuneLoad.js';
 import { kitsuneViewOf } from './scene/kitsuneView.js';
 import { createYosemiteBackdrop } from './scene/yosemiteBackdrop.js';
 import { yosemiteUrls } from './scene/yosemiteFiles.js';
+import { createYosemiteFlight } from './scene/yosemiteFlight.js';
 import SceneVectorInput from './scene/SceneVectorInput.jsx';
 
 const SCENE_EDITOR_ENABLED =
@@ -43,6 +44,9 @@ const TailLightTuner = lazy(() => import('./experience/TailLightTuner.jsx'));
 // or crossing the phone/desktop breakpoint) reuses them instead of fetching them again, and a
 // download still going when the first load gave up (SceneBackground.jsx) finishes into it.
 THREE.Cache.enabled = true;
+
+// Yosemite's view while there's no kitsune to share a camera with.
+const STILL_LOOK = { across: 0, up: 0, x: 0, y: 0 };
 
 export default function CherryBlossomScene({ onLowPerformance, onReady }) {
   const captureMode = import.meta.env.DEV && new URLSearchParams(window.location.search).has('sceneCapture');
@@ -562,22 +566,27 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let yosemiteFade = null;
     let yosemiteSettled = false;
     let yosemiteGlow = 0;
+    // The camera backs away from him as the page scrolls (scene/yosemiteFlight.js).
+    const canFly = !mobileLayout && !reduceMotion;
+    let flight = null;
+    let yosemiteStyled = 0; // how much of it the page's own tint knows of (.blossom-atmosphere)
     const loadYosemite = async () => {
       const urls = yosemiteUrls(mobileLayout);
       try {
         const textures = new THREE.TextureLoader();
-        const [terrain, light, sky] = await Promise.all([
+        const [terrain, light, sunset] = await Promise.all([
           fromDownloads(urls.terrain).then(() => loader.loadAsync(urls.terrain)),
           fromDownloads(urls.light).then(() => textures.loadAsync(urls.light)),
-          fromDownloads(urls.sky).then(() => textures.loadAsync(urls.sky)),
+          fromDownloads(urls.sunset).then(() => textures.loadAsync(urls.sunset)),
         ]);
-        const built = createYosemiteBackdrop({ terrain, light, sky, anisotropy: maxAnisotropy, mobile: mobileLayout });
+        const built = createYosemiteBackdrop({ terrain, light, sunset, anisotropy: maxAnisotropy, mobile: mobileLayout });
         if (disposed) {
           built.dispose();
           return;
         }
         built.setAspect(viewportWidth / viewportHeight);
         await compiled(renderer.compileAsync(built.scene, built.camera), 'Yosemite shaders');
+        await built.prepare(renderer, () => disposed);
         if (disposed) {
           built.dispose();
           return;
@@ -647,7 +656,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const kitsuneShown = () => kitsune && kitsuneAlpha > 0;
     // Where his view sits (scene/kitsuneView.js).
     const kitsuneView = (width, height) => kitsuneViewOf({
-      width, height, mobile: mobileLayout, viewportHeight, safeViewportHeight, scale: experienceStage.scale,
+      width, height, mobile: mobileLayout, viewportHeight, safeViewportHeight, scale: flight ? 1 : experienceStage.scale,
     });
     // The kitsune's view at full size, which his camera and glow are sized to.
     const kitsuneFrame = () => {
@@ -987,13 +996,45 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         camera.layers.set(0);
         profiler.begin('sky');
         const yosemiteShown = yosemiteAlpha();
+        if (yosemiteShown !== yosemiteStyled) {
+          yosemiteStyled = yosemiteShown;
+          document.documentElement.style.setProperty('--yosemite-shown', yosemiteShown.toFixed(3));
+        }
         if (yosemiteShown > 0) {
           // The alpenglow deepens over the first seconds on the page.
           if (kitsuneAlpha > 0) yosemiteGlow = Math.min(1, yosemiteGlow + Math.min(windDt, 0.05) / 7);
-          // The phone's slow yaw stands in for the pointer.
+          // The camera on the ledge turns, and the mountains with it. The phone's slow yaw stands in
+          // for the pointer.
           const swayX = mobileLayout ? (reduceMotion ? 0 : Math.sin((motionTime * Math.PI * 2) / MOBILE_YAW_PERIOD)) : reduceMotion ? 0 : pointer.x;
-          yosemite.update(swayX, mobileLayout ? scrollPitch : reduceMotion ? 0 : pointer.y, motionTime, reduceMotion ? 1 : yosemiteGlow);
-        } else yosemiteGlow = 0;
+          let look = STILL_LOOK;
+          let lens = 1;
+          if (kitsune) {
+            if (mobileLayout || reduceMotion) kitsune.setSway(swayX, mobileLayout ? -scrollPitch : 0);
+            look = kitsune.turnCamera(Math.min(windDt, 0.05));
+            lens = (kitsune.camera.projectionMatrix.elements[5] * kitsuneFrame().height) / (yosemite.camera.projectionMatrix.elements[5] * viewportHeight);
+          }
+          if (canFly && kitsune && !flight) {
+            flight = createYosemiteFlight({ kitsune, yosemite });
+            // The page leaves room for it (App.css).
+            document.documentElement.dataset.yosemiteFlight = '';
+            if (import.meta.env.DEV) window.__flight = flight;
+          }
+          if (flight) {
+            kitsune.setAspect(viewportWidth / viewportHeight);
+            yosemite.setAspect(viewportWidth / viewportHeight);
+          }
+          yosemite.update(renderer, look, lens, motionTime, reduceMotion ? 1 : yosemiteGlow);
+          if (flight) {
+            const screens = pageScrollY() / viewportHeight;
+            const left = document.querySelector('.page-scroller');
+            const most = ((left?.scrollHeight ?? 0) - viewportHeight) / viewportHeight;
+            const end = flight.end.at;
+            flight.update(screens, Math.min(Math.max((screens - end) / Math.max(most - end, 1), 0), 1), look, Math.min(windDt, 0.05));
+          }
+        } else {
+          yosemiteGlow = 0;
+          flight?.reset();
+        }
         if (yosemiteShown >= 1) renderer.render(yosemite.scene, yosemite.camera);
         else {
           renderer.render(scene, camera);
@@ -1040,7 +1081,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           // The role card's cycling tail lights up and fades out over its turn.
           kitsune.setHighlight(experienceStage.cycleTail, cycleGlow(now));
           profiler.begin('kitsune: tails physics');
-          kitsune.update(Math.min(windDt, 0.05), now);
+          kitsune.update(Math.min(windDt, 0.05), now, { turned: yosemiteShown > 0 });
           chimes?.update(kitsune, kitsuneAlpha, Math.min(windDt, 0.05));
           profiler.end('kitsune: tails physics');
           const shown = kitsuneView(viewportWidth, viewportHeight);
@@ -1092,6 +1133,8 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       modelFade?.dispose();
       yosemiteFade?.dispose();
       yosemite?.dispose();
+      document.documentElement.style.removeProperty('--yosemite-shown');
+      delete document.documentElement.dataset.yosemiteFlight;
       kitsuneGlow?.dispose();
       kitsune?.dispose();
       chimes?.dispose();

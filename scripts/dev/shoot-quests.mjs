@@ -28,12 +28,7 @@ await page.waitForTimeout(9000);
 for (const mode of modes.split(',')) {
   if (mode === 'left' || mode === 'right') {
     await page.mouse.move(mode === 'left' ? 1 : width - 2, height / 2);
-    await page.evaluate((side) => {
-      const { yosemite } = window.__cherryScene;
-      yosemite.realUpdate ??= yosemite.update;
-      yosemite.update = (x, y, time) => yosemite.realUpdate(side, 0, time);
-    }, mode === 'left' ? -1 : 1);
-    await page.waitForTimeout(7000);
+    await page.waitForTimeout(5000);
   }
   if (mode.startsWith('scroll')) {
     await page.mouse.move(width * 0.3, height / 2);
