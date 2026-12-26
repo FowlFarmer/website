@@ -413,6 +413,9 @@ def bake(size=4096):
     pebble = made['scanned'](BOULDER, 3)
     parts += [(light_copy(pebble, matrix, 90), 1.) for big, matrix in made['sizes'] if big > .045 and seen(matrix.translation + Vector((0, 0, big)), Vector((0, 0, 1)))]
 
+    # (A pebble can be in sight by its top and yet have no face that is.)
+    parts = [(item, share) for item, share in parts if len(item.data.polygons)]
+
     def across(uv):
         one, two = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]
         return float(np.abs(one[:, 0] * two[:, 1] - one[:, 1] * two[:, 0]).sum() / 2)
