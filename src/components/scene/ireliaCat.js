@@ -114,7 +114,8 @@ export function buildIrelia(picture) {
   return { cat, pose, dispose: () => { cat.traverse((object) => object.geometry?.dispose()); material.dispose(); picture.dispose(); } };
 }
 
-export async function createIreliaCat({ renderer, kitsune, scene, phone = false, still = false }) {
+// `compile`: compiles an object for the buffer she's drawn into.
+export async function createIreliaCat({ renderer, kitsune, compile, phone = false, still = false }) {
   const spot = phone ? SPOTS.phone : SPOTS.wide;
   const picture = await new THREE.TextureLoader().loadAsync(TEXTURE_URL);
   picture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
@@ -136,6 +137,7 @@ export async function createIreliaCat({ renderer, kitsune, scene, phone = false,
   let speed = 0;
   let turned = 0;
   let hovered = false;
+  let warming = false;
   // `out`: whether she's to be up at all.
   const update = (seconds, time, out) => {
     const goal = !out ? DOWN : hovered ? HIDDEN - POP : HIDDEN;
@@ -152,7 +154,7 @@ export async function createIreliaCat({ renderer, kitsune, scene, phone = false,
       if (hovered) turned = (turned + SPIN * Math.min(seconds, 0.05)) % round;
       else if (turned) turned = turned + SPIN * Math.min(seconds, 0.05) >= round ? 0 : turned + SPIN * Math.min(seconds, 0.05);
     }
-    cat.visible = sunk < DOWN - 0.02;
+    cat.visible = warming || sunk < DOWN - 0.02;
     if (!cat.visible) return;
     pose(still ? 0 : time, Math.max((HIDDEN - sunk) / POP, 0));
     cat.position.y = top - sunk * TALL;
@@ -181,12 +183,14 @@ export async function createIreliaCat({ renderer, kitsune, scene, phone = false,
   update(0, 0, false);
   cat.visible = true; // to compile
   renderer.initTexture(picture);
-  await renderer.compileAsync(group, kitsune.camera, scene);
+  await compile(group);
   cat.visible = false;
   kitsune.root.add(group);
   return {
     group, box, update, hits,
     setHovered: (on) => { hovered = on; },
+    // Drawn even while she's down behind the rock, so that it's not first done as she comes up.
+    setWarming: (on) => { warming = on; },
     dispose: () => { group.removeFromParent(); dispose(); },
   };
 }

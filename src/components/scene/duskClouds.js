@@ -83,8 +83,8 @@ export function createDuskClouds({ small = false } = {}) {
       await low.prepare(renderer, pause, stopped);
       if (stopped()) return;
       ready = true;
-      // In time for the page's opening, there from the start; late, they fade in.
-      if (last === null) show.value = 1;
+      // The loading screen waits for them: there from the start.
+      show.value = 1;
     },
     // Once a frame: `time` in seconds (stopped, so do the clouds: each keeps its own clock).
     update: (renderer, time) => {

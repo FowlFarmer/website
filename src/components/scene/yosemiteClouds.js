@@ -362,7 +362,7 @@ export function createYosemiteClouds({ size = 2560, sunset, direct = false } = {
     turned = time;
   };
 
-  const pause = () => new Promise((resolve) => { window.setTimeout(resolve, 12); });
+  const pause = () => new Promise((resolve) => { window.setTimeout(resolve, 4); });
   // Its own clock, so the clouds stand still while nobody's looking.
   let clock = START;
 
@@ -377,7 +377,8 @@ export function createYosemiteClouds({ size = 2560, sunset, direct = false } = {
       kinds.value.set(count, shape, density);
       changed = true;
     },
-    // The first sky, a share at a time so the page stays responsive. `stopped` cuts it short.
+    // The first sky and the one after it, a share at a time so the page stays responsive: arriving, there's
+    // none to draw till the next is due. `stopped` cuts it short.
     prepare: async (renderer, stopped = () => false) => {
       // Compiled as they'll be drawn: into a target, not the screen.
       const programs = new THREE.Scene();
@@ -389,14 +390,20 @@ export function createYosemiteClouds({ size = 2560, sunset, direct = false } = {
       renderer.setRenderTarget(target);
       await compiled;
       plane.dispose();
+      skies.forEach((sky) => renderer.initRenderTarget(sky));
       while (made < NOISE && !stopped()) { makeNoise(renderer, 8); await pause(); }
-      for (const at of [START - PERIOD, START]) {
-        drawnAt[2] = at;
+      const whole = async () => {
         while (!lit && !stopped()) { lightUp(renderer, 5); await pause(); }
         while (row < height && !stopped()) { drawRows(renderer, Math.ceil(height / 24)); await pause(); }
+      };
+      for (const at of [START - PERIOD, START]) {
+        drawnAt[2] = at;
+        await whole();
         if (stopped()) return;
         turn(at);
       }
+      await whole();
+      if (stopped()) return;
       uniforms.blend.value.set(PERIOD, 0, 0);
     },
     // All at once, for a still.

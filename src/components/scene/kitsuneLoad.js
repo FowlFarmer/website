@@ -85,7 +85,7 @@ export function loadKitsuneStage({
         kitsune.ready.then(() => setStage('kitsune shaders'));
         // After the lighting: it changes which shaders his materials compile to.
         return Promise.resolve(environmentLoaded).then(() => Promise.all([
-          compiled(renderer.compileAsync(kitsune.root, kitsune.camera, scene), 'Kitsune shaders').then(() => setStage('glow shaders')),
+          compiled(kitsuneGlow.compileFor(kitsune.root), 'Kitsune shaders').then(() => setStage('glow shaders')),
           compiled(kitsuneGlow.compile(kitsune.camera), 'Glow shaders'), kitsune.ready,
         ]));
       }))

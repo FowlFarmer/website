@@ -250,8 +250,7 @@ export function createGlowComposer(renderer, scene, camera) {
 // the picture behind is never drawn into a buffer of its own, and only the part of the view he and
 // his glow are in is worked on at all. At `opacity` below 1 it mixes back
 // towards what was there. `warm` runs it once off screen, so its shaders are compiled before it's
-// first seen. `glowTexture` renders the kitsune alone over black and returns it (linear,
-// premultiplied), for baking stills of him.
+// first seen.
 const PICTURE = /* glsl */ `
   uniform sampler2D tDrawn;
   uniform sampler2D tBehind;
@@ -381,11 +380,6 @@ export function createGlowLayer(renderer, scene, camera, stage = null) {
       #include <colorspace_fragment>
       gl_FragColor.rgb = graded(gl_FragColor.rgb, uPlace.xy + vUv * uPlace.zw);
     }`);
-  // For baking: him and his glow alone, coverage and all.
-  const alone = material({ tGlow: glowing }, `
-    uniform sampler2D tGlow;
-    void main() { gl_FragColor = texture2D(tDrawn, vUv) + texture2D(tGlow, vUv); }`);
-  let baked = null;
   const quad = new FullScreenQuad(output);
   const clearColor = new THREE.Color();
   // The whole view, in the screen's own pixels, and the part of it worked on: `part`, from its lower left.
@@ -560,6 +554,14 @@ export function createGlowLayer(renderer, scene, camera, stage = null) {
       });
       use(sets[0]);
     },
+    // `object`'s shaders compiled ahead, for the buffer he's drawn into: for the screen they'd be others.
+    compileFor: (object) => {
+      const target = renderer.getRenderTarget();
+      renderer.setRenderTarget(set.drawn);
+      const compiled = renderer.compileAsync(object, camera, scene);
+      renderer.setRenderTarget(target);
+      return compiled;
+    },
     // The glow's own shaders compiled ahead the way the scene's are (off the page's thread where
     // the browser can), so its first draw (warm) doesn't compile them there and then: the bloom's
     // for its buffers, the output's for the screen.
@@ -578,20 +580,9 @@ export function createGlowLayer(renderer, scene, camera, stage = null) {
       renderer.setRenderTarget(target);
       return Promise.all([buffers, screenPass]).finally(() => plane.dispose());
     },
-    glowTexture: () => {
-      baked ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
-      shared.withBackdrop.value = 0;
-      place(true);
-      shared.uPlace.value.set(0, 0, 1, 1);
-      baked.setSize(set.drawn.width, set.drawn.height);
-      prepare();
-      pass(baked, alone);
-      return baked.texture;
-    },
     dispose: () => {
       sets.flatMap((each) => each.all).forEach((each) => each.dispose());
-      baked?.dispose();
-      [brightening, ...blurs, summing, output, alone].forEach((each) => each.dispose());
+      [brightening, ...blurs, summing, output].forEach((each) => each.dispose());
       quad.dispose();
     },
   };

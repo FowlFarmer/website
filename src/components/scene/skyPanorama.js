@@ -67,7 +67,7 @@ export function createPanorama({ march, width, period, delay = 0 }) {
     before: { value: skies[0].texture },
     after: { value: skies[1].texture },
     blend: { value: new THREE.Vector3() }, // seconds since each was drawn, and how far from one to the other
-    texel: { value: new THREE.Vector4() }, // a point's size in each: the opening one is smaller
+    texel: { value: new THREE.Vector4() }, // a point's size in each
   };
   let row = 0; // of the one being drawn
   let slices = 0; // drawn, ever
@@ -115,8 +115,6 @@ export function createPanorama({ march, width, period, delay = 0 }) {
     if (hurry) hurry -= 1;
     turned = at;
     span = next;
-    // The opening one was small, to be ready soon.
-    if (skies[2].width !== width) skies[2].setSize(width, height);
   };
 
   const aim = (at) => {
@@ -127,15 +125,22 @@ export function createPanorama({ march, width, period, delay = 0 }) {
   return {
     uniforms,
     get slices() { return slices; },
-    // The first, small and a share at a time, so the page is soon up and stays responsive.
+    // The first and the one after it, a share at a time so the page stays responsive: with both there, the page
+    // opens with nothing to catch up on. Only what `see` has asked for, so tell it first.
     prepare: async (renderer, pause, stopped) => {
-      skies[2].setSize(Math.round(width * 0.6), Math.round(height * 0.6));
-      while (row < skies[2].height && !stopped()) {
-        drawRows(renderer, 1 / 6);
-        await pause();
-      }
+      skies.forEach((sky) => renderer.initRenderTarget(sky));
+      const whole = async () => {
+        while (row < height && !stopped()) {
+          drawRows(renderer, 1 / 6);
+          await pause();
+        }
+      };
+      area = wanted;
+      await whole();
       if (stopped()) return;
       turn(0, period - delay);
+      await whole();
+      if (stopped()) return;
       // Only the one to start with: shown until the next is done.
       uniforms.before.value = skies[1].texture;
       measure();

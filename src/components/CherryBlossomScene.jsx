@@ -13,7 +13,7 @@ import {
 } from './experience/experienceStage.js';
 import { closeInspo, openInspo } from './lawsonStage.js';
 import { drawSceneMirrors } from './sceneMirror.jsx';
-import { SCENE_PROGRESS_WEIGHT, releaseLoader, reportProgress, setStage } from '../bootLoader.js';
+import { SCENE_PROGRESS_WEIGHT, loaderHidden, releaseLoader, reportProgress, setStage } from '../bootLoader.js';
 import { downloadSceneFiles, sceneFile, sceneFileUrls, worldFileUrls } from './sceneFiles.js';
 import { onPageScroll, pageScrollShare, pageScrollY } from './pageScroll.js';
 import {
@@ -211,15 +211,12 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const streakBlur = createStreakBlur(renderer, stage);
     const fitBuffers = () => [stage, yosemiteFade, streakBlur].forEach((each) => each.fit());
     fitBuffers();
-    // A snapshot is of the scene alone: the page grades and tints it.
-    if (captureMode) stage.uniforms.uGrade.value = 0;
-    // The page's tint goes into the scene's own last pass once the canvas has faded in; till then, and on
-    // phones, whose canvas is taller than the window, it's laid over it (App.css .blossom-atmosphere).
-    const TINT_AFTER_MS = 1000;
-    let loadedAt = 0;
+    // The page's tint goes into the scene's own last pass with the last frame behind the loading screen; till
+    // then, and on phones, whose canvas is taller than the window, it's laid over it (App.css .blossom-atmosphere).
+    const tints = document.getElementsByClassName('blossom-atmosphere');
     let tinted = false;
-    const tintScene = (now, yosemiteShown) => {
-      if (!tinted && !mobileLayout && !captureMode && loadedAt && now - loadedAt > TINT_AFTER_MS) {
+    const tintScene = (yosemiteShown) => {
+      if (!tinted && !mobileLayout && !captureMode && warm()) {
         tinted = true;
         document.documentElement.dataset.sceneTinted = '';
       }
@@ -342,6 +339,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // and the kitsune, whichever page this is. Drawn only once their shaders are compiled (in the
     // background where the browser can).
     let modelsReady = false;
+    let cloudsSettled = false; // the low cloud drawn, or given up on
     const environmentLoaded = loadEnvironment();
     // A compile in the background that hasn't finished within COMPILE_MS (a stalled readiness check,
     // a throttled background tab) doesn't hold the load up: it carries on, and the warm-up frames
@@ -412,16 +410,16 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         setStage('store shaders');
         fuji.group.updateWorldMatrix(true, false);
         fuji.place(new THREE.Vector3(...DEFAULT_SCENE_POSE.camera.position));
-        // The clouds take a while on a slow machine: the page opens without them if it must.
-        const clouds = duskSky.prepare(renderer, () => disposed);
-        await Promise.all([compileModels(), Promise.race([clouds, new Promise((resolve) => { window.setTimeout(resolve, 1200); })])]);
+        duskSky.prepare(renderer, () => disposed)
+          .catch((error) => console.error("Unable to draw the mountain's cloud.", error))
+          .then(() => { cloudsSettled = true; });
+        await compileModels();
         if (disposed) return;
         markLoad('store & rider: compiled');
         progress('store setup', 1);
         modelsReady = true;
 
         mount.dataset.sceneLoaded = 'true';
-        loadedAt = performance.now();
         markLoad('3D: scene up');
       })
       .catch((error) => {
@@ -458,6 +456,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let kitsuneReady = false;
     let irelia = null; // the cat, behind his cliff
     let ireliaHovered = false;
+    const IRELIA_MS = 4000; // how long he waits for her
     // Set if the kitsune couldn't load: the loading screen stops waiting for it.
     let kitsuneFailed = false;
     // Loading him (scene/kitsuneLoad.js): built, compiled, his textures up, his glow warmed.
@@ -474,16 +473,18 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       },
       onBuilt: (built) => {
         ({ kitsune, glow: kitsuneGlow, chimes } = built);
-        if (import.meta.env.DEV && window.__cherryScene) Object.assign(window.__cherryScene, { kitsune, chimes });
+        if (import.meta.env.DEV && window.__cherryScene) Object.assign(window.__cherryScene, { kitsune, chimes, experienceStage });
       },
       onReady: () => {
-        kitsuneReady = true;
-        // She comes after him, and he does without her if she doesn't.
-        createIreliaCat({ renderer, kitsune, scene, phone: mobileLayout, still: reduceMotion }).then((built) => {
+        // She comes with him, unless she takes too long, or doesn't come.
+        const late = new Promise((resolve) => { window.setTimeout(resolve, IRELIA_MS); });
+        const compile = (object) => kitsuneGlow.compileFor(object);
+        const cat = createIreliaCat({ renderer, kitsune, compile, phone: mobileLayout, still: reduceMotion }).then((built) => {
           if (disposed) { built.dispose(); return; }
           irelia = built;
           if (import.meta.env.DEV && window.__cherryScene) window.__cherryScene.irelia = irelia;
         }).catch((error) => console.error('Unable to load Irelia.', error));
+        Promise.race([cat, late]).then(() => { kitsuneReady = true; });
       },
       onFailed: () => { kitsuneFailed = true; },
     });
@@ -496,7 +497,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // all along, so there it only keeps still for anyone who asks for less motion.
     const canFly = !captureMode && (mobileLayout || !reduceMotion);
     let flight = null;
-    let yosemiteStyled = 0; // how much of it the page's own tint knows of (.blossom-atmosphere)
     const loadYosemite = async () => {
       const urls = yosemiteUrls(mobileLayout);
       try {
@@ -546,35 +546,57 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       kitsuneAlpha = kitsuneReady ? go.guest : 0;
       setKitsuneShown(kitsuneAlpha > 0);
     };
-    // Once everything is loaded, a few frames drawn behind the loading screen, one at each stage of the way
-    // from one page to the other and back: whatever's left (textures to upload, a shader variant the compile
-    // missed) happens here, not on the first switch between the pages. Then the resolution's chosen
-    // (tryOut), the page's own view drawn, and the loading screen goes.
+    // Once everything is loaded, the resolution's chosen (tryOut), then a few frames are drawn behind the loading
+    // screen, one at each stage of the way from one page to the other and back, with everything there is in them,
+    // even what's out of view till the page is scrolled: whatever's left (shapes and textures to upload, a shader
+    // variant the compile missed) happens here, not when it's first seen. Then the page's own view is drawn, and
+    // once the graphics chip has caught up the loading screen goes.
     const WARM_AT = [0, 0.3, 0.42, 0.5, 0.58, 0.75, 1];
-    const WARM_FRAMES = WARM_AT.length + 2;
+    const WARM_FRAMES = WARM_AT.length + 3;
     let warmFrame = -1;
     const warm = () => warmFrame >= WARM_FRAMES;
+    const loadedAll = () => modelsReady && cloudsSettled && (kitsuneReady || kitsuneFailed) && yosemiteSettled && mount.dataset.sceneLoaded === 'true';
+    let unculled = [];
+    const drawEverything = (on) => {
+      irelia?.setWarming(on);
+      unculled.forEach((object) => { object.frustumCulled = true; });
+      unculled = [];
+      if (!on) return;
+      [scene, yosemite?.scene].forEach((each) => each?.traverse((object) => {
+        if (!object.frustumCulled) return;
+        object.frustumCulled = false;
+        unculled.push(object);
+      }));
+    };
     const warmUp = () => {
       if (warm()) return;
       if (warmFrame < 0) {
-        if (!modelsReady || !(kitsuneReady || kitsuneFailed) || !yosemiteSettled || mount.dataset.sceneLoaded !== 'true') return;
+        if (!loadedAll()) return;
         warmFrame = 0;
       }
-      if (warmFrame === WARM_AT.length) {
+      if (warmFrame === 0) {
         setStage('resolution');
         tryOut();
-      }
+      } else if (warmFrame === 1) {
+        setStage('first frame');
+        drawEverything(true);
+      } else if (warmFrame === WARM_AT.length + 1) drawEverything(false);
       const wanted = experienceStage.show === 'kitsune' ? 1 : 0;
-      showAsFar(journey.set(WARM_AT[warmFrame] ?? wanted));
+      showAsFar(journey.set(WARM_AT[warmFrame - 1] ?? wanted));
       warmFrame += 1;
       progress('warm-up', warmFrame / WARM_FRAMES);
-      if (warmFrame === 1) setStage('first frame');
-      if (warm()) {
-        yosemiteGlow = 0;
-        setStage('done');
-        markLoad('3D: warmed up');
-        ready();
-      }
+      if (!warm()) return;
+      yosemiteGlow = 0;
+      // Whole at once: the loading screen's fade is enough.
+      renderer.domElement.style.transition = 'none';
+    };
+    // After the last of those frames.
+    const warmedUp = () => {
+      chipDone();
+      lastRenderedAt = lastWindFrameAt = performance.now();
+      setStage('done');
+      markLoad('3D: warmed up');
+      ready();
     };
     // How long a frame takes this device's graphics chip, at either end of the journey, drawn a few at a
     // time and waited for; and if that's too long for 60 a second, as fine a picture as it can manage. Done
@@ -606,6 +628,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       const floor = Math.min(1, TRIAL_LEAST_RATIO / fullRatio());
       const places = yosemite && kitsuneReady ? [0, 1] : [0];
       let took = [];
+      let changed = false;
       for (let tries = 0; tries < 3; tries += 1) {
         took = places.map(timeFrames);
         const slowest = Math.max(...took);
@@ -613,7 +636,10 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         if (slowest <= TRIAL_MOST_MS || resolution <= floor) break;
         resolution = Math.max(floor, Math.floor(resolution * Math.sqrt(TRIAL_WANTED_MS / slowest) * 20) / 20);
         resizeBuffers();
+        changed = true;
       }
+      // Its buffers are new ones.
+      if (changed) kitsuneGlow?.warm();
       lastRenderedAt = lastWindFrameAt = performance.now();
       mount.dataset.resolution = `${pixelRatio().toFixed(2)} (${took.map((ms) => ms.toFixed(1)).join(', ')} ms)`;
     };
@@ -986,11 +1012,18 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         scrollFrame += 1;
         if (tuning.scrolling === 'paused' || scrollFrame % 2) return;
       }
+      // Nobody sees it till it's all loaded: the graphics chip's better off with the loading.
+      if (!warm() && !loaderHidden() && !loadedAll()) {
+        lastRenderedAt = lastWindFrameAt = now;
+        return;
+      }
       judgeFrame(now, now - lastRenderedAt);
       lastRenderedAt = now;
       if (mount.dataset.sceneLoaded === 'true') updateFades(THREE.MathUtils.clamp((now - lastWindFrameAt) / 1000, 0, 0.05));
+      const warming = !warm();
       warmUp();
       drawFrame(now);
+      if (warming && warm()) warmedUp();
     };
     // One frame, at `now`. Everything that needs a buffer of its own is drawn first (the clouds, the
     // reflections, the other sky while it's coming in), then the whole view in one go into the stage
@@ -1050,11 +1083,16 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       } else {
         const yosemiteShown = yosemiteAlpha();
         const { streaks } = journey.view;
-        tintScene(now, yosemiteShown);
-        // (Only where the page still lays its own tint over: setting it styles the whole page again.)
-        if (!tinted && yosemiteShown !== yosemiteStyled) {
-          yosemiteStyled = yosemiteShown;
-          document.documentElement.style.setProperty('--yosemite-shown', yosemiteShown.toFixed(3));
+        tintScene(yosemiteShown);
+        // Only where the page still lays its own tint over, and only on that: set on the page, all of it would
+        // be styled again every frame of the flight.
+        if (!tinted) {
+          const share = yosemiteShown.toFixed(3);
+          for (const tint of tints) {
+            if (tint.dataset.yosemite === share) continue;
+            tint.dataset.yosemite = share;
+            tint.style.setProperty('--yosemite-shown', share);
+          }
         }
         if (yosemiteShown > 0) {
           // The alpenglow deepens over the first seconds on the page.
@@ -1199,7 +1237,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       }
       // The frame into the page's copies of the backdrop, for its glass to blur (sceneMirror.jsx).
       profiler.begin('glass copy');
-      drawSceneMirrors(renderer.domElement, mount.dataset.sceneLoaded === 'true');
+      drawSceneMirrors(renderer.domElement, mount.dataset.sceneLoaded === 'true', warmFrame > 0 && !warm());
       profiler.end('glass copy');
       profiler.endFrame(frameStart);
       markFrame(now);
@@ -1228,7 +1266,10 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       streakBlur.dispose();
       delete document.documentElement.dataset.sceneTinted;
       yosemite?.dispose();
-      document.documentElement.style.removeProperty('--yosemite-shown');
+      for (const tint of tints) {
+        delete tint.dataset.yosemite;
+        tint.style.removeProperty('--yosemite-shown');
+      }
       delete document.documentElement.dataset.yosemiteFlight;
       kitsuneGlow?.dispose();
       irelia?.dispose();
