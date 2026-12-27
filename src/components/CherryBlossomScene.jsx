@@ -938,6 +938,37 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       worldCamera.rotateX(journey.view.rise);
       worldCamera.updateMatrixWorld();
     };
+    // Fuji's pictures (scene/fujiTerrain.js), drawn while loading, and again only if the window or the resolution
+    // changes. From the middle of the camera's sway, with room round the edges for all of it.
+    const stillCamera = new THREE.PerspectiveCamera();
+    const PICTURE_ROOM = 0.10; // of the authored view's height: the sway turns it by up to 0.06
+    const PICTURE_FINER = 1.4; // than the screen
+    let pictured = '';
+    const drawFuji = (view) => {
+      const wanted = `${viewportWidth}|${viewportHeight}|${renderer.getPixelRatio()}|${modelBounds.storeMinX}`;
+      if (!fuji || !modelsReady || wanted === pictured) return;
+      pictured = wanted;
+      const room = Math.round(view.height * PICTURE_ROOM);
+      const width = viewportWidth + room * 2;
+      stillCamera.copy(camera);
+      stillCamera.position.copy(baseCameraPosition);
+      stillCamera.lookAt(baseCameraTarget);
+      stillCamera.near = 20;
+      stillCamera.far = 9000;
+      stillCamera.layers.set(0);
+      const see = (top, height) => {
+        stillCamera.setViewOffset(view.width, view.height, -view.x - room, -(viewportHeight - view.y - view.height) - room + top, width, height);
+        stillCamera.updateMatrixWorld();
+      };
+      const whole = viewportHeight + room * 2;
+      see(0, whole);
+      // Nothing of it above its summit, nor below where the street begins.
+      const top = Math.max(0, Math.floor((0.5 - fuji.topIn(stillCamera) / 2) * whole) - 4);
+      const foot = Math.min(whole, whole - street.horizon(stillCamera, whole) + room * 2);
+      see(top, Math.max(1, foot - top));
+      const finer = renderer.getPixelRatio() * PICTURE_FINER;
+      fuji.drawPicture(renderer, stillCamera, width * finer, (foot - top) * finer);
+    };
     // The mountain and the sky.
     const drawWorld = (seconds) => {
       fuji?.setTime(seconds);
@@ -1006,7 +1037,10 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       profiler.end('update');
       renderer.setViewport(0, 0, viewportWidth, viewportHeight);
       renderer.autoClear = true;
+      // (The editor looks from anywhere, and may move it: no picture will do.)
+      if (editor.editing()) pictured = '';
       if (editor.editing()) {
+        fuji?.setLive(true);
         camera.layers.enableAll();
         stage.begin(viewportWidth, viewportHeight);
         renderer.render(scene, camera);
@@ -1095,6 +1129,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           profiler.end('reflections');
         }
         const drawFade = drawHome && yosemiteShown > 0;
+        if (drawHome) drawFuji(view);
         if (drawFade) yosemiteFade.draw(yosemite.scene, yosemite.camera);
         scene.background = null; // the sky covers it all
         aimWorld(view, 20, 9000);
@@ -1187,6 +1222,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       experienceStage.supported = false;
       street?.dispose();
       duskSky?.dispose();
+      fuji?.dispose();
       stage.dispose();
       yosemiteFade.dispose();
       streakBlur.dispose();
