@@ -3,15 +3,21 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import HEAD from './ireliaHead.json';
 import { KITSUNE_LAYER } from './sceneConfig.js';
 
-// Irelia, the cat, low-poly with a photo of her own face wrapped on her head, A-posing behind the big
-// block to his right on the quests page and poking up over its back edge, in view once the page scrolls and
-// the camera backs away. Hovering her makes her pop up and spin on the spot, never leaving the A-pose; a
-// click opens her photos (IreliaCollage.jsx).
+// Irelia, the cat, low-poly with a photo of her own face wrapped on her head, A-posing behind a block of the
+// cliff on the quests page and poking up over its top. On wide screens it's one low down at the right, and she
+// only comes up near the end of the page; on phones, where the page's cards cover that by then, the big one
+// beside him, all along. Hovering her makes her pop up and spin on the spot, never leaving the A-pose; a click
+// opens her photos (IreliaCollage.jsx).
 // Her head and texture come from scripts/assets/build-irelia-cat.py.
 const TEXTURE_URL = '/irelia/cat.webp';
 const TALL = 0.725; // metres, to the top of her ears
-const SPOT = { x: 4.78, z: -10.75 }; // behind the block, in his scene's own metres
-const EDGE = -10.15; // (z) the back of the block's top, whose height is looked up
+// Where she stands, in his scene's own metres. `edge`: (z) the back of the top of the block she's behind, whose
+// height is looked up from `over` down.
+const SPOTS = {
+  wide: { x: 5.5, z: -14.66, edge: -14.5, over: -5.75 },
+  phone: { x: 4.78, z: -10.75, edge: -10.15, over: -1 },
+};
+const DOWN = 1.12; // the same, before she comes up
 const HIDDEN = 0.33; // how much of her is below it, as a share of her height
 const POP = 0.4; // how far she pops up, likewise
 const SLOP = 0.22; // metres round her that count as her, as she's small
@@ -108,7 +114,8 @@ export function buildIrelia(picture) {
   return { cat, pose, dispose: () => { cat.traverse((object) => object.geometry?.dispose()); material.dispose(); picture.dispose(); } };
 }
 
-export async function createIreliaCat({ renderer, kitsune, scene, still = false }) {
+export async function createIreliaCat({ renderer, kitsune, scene, phone = false, still = false }) {
+  const spot = phone ? SPOTS.phone : SPOTS.wide;
   const picture = await new THREE.TextureLoader().loadAsync(TEXTURE_URL);
   picture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
   const { cat, pose, dispose } = buildIrelia(picture);
@@ -118,49 +125,52 @@ export async function createIreliaCat({ renderer, kitsune, scene, still = false 
   const ray = new THREE.Raycaster();
   ray.layers.set(KITSUNE_LAYER);
 
-  // Down from just over the block's top: the ledge above juts out higher up.
-  ray.set(new THREE.Vector3(SPOT.x, -1, EDGE), new THREE.Vector3(0, -1, 0));
+  ray.set(new THREE.Vector3(spot.x, spot.over, spot.edge), new THREE.Vector3(0, -1, 0));
   const [ground] = ray.intersectObjects(rock, false);
   if (!ground) throw new Error('No rock for Irelia to hide behind.');
-  const stand = ground.point.y - HIDDEN * TALL;
-  cat.position.set(SPOT.x, stand, SPOT.z);
+  const top = ground.point.y;
+  cat.position.set(spot.x, top, spot.z);
   cat.scale.setScalar(TALL);
 
-  let hop = 0;
+  let sunk = DOWN; // how much of her is below the block's top now
   let speed = 0;
   let turned = 0;
   let hovered = false;
-  const update = (seconds, time) => {
-    const goal = hovered ? 1 : 0;
-    if (still) hop = goal;
+  // `out`: whether she's to be up at all.
+  const update = (seconds, time, out) => {
+    const goal = !out ? DOWN : hovered ? HIDDEN - POP : HIDDEN;
+    if (still) sunk = goal;
     else {
       // In small steps: a slow frame would throw the spring.
       for (let left = Math.min(seconds, 0.05); left > 0; left -= 0.008) {
         const step = Math.min(left, 0.008);
-        speed += ((goal - hop) * SPRING.stiffness - speed * SPRING.damping) * step;
-        hop += speed * step;
+        speed += ((goal - sunk) * SPRING.stiffness - speed * SPRING.damping) * step;
+        sunk += speed * step;
       }
       // Round and round, and on to the front again once left alone.
       const round = Math.PI * 2;
       if (hovered) turned = (turned + SPIN * Math.min(seconds, 0.05)) % round;
       else if (turned) turned = turned + SPIN * Math.min(seconds, 0.05) >= round ? 0 : turned + SPIN * Math.min(seconds, 0.05);
     }
-    pose(still ? 0 : time, hop);
-    cat.position.y = stand + Math.max(hop, 0) * POP * TALL;
+    cat.visible = sunk < DOWN - 0.02;
+    if (!cat.visible) return;
+    pose(still ? 0 : time, Math.max((HIDDEN - sunk) / POP, 0));
+    cat.position.y = top - sunk * TALL;
     cat.rotation.y = FACING + turned;
   };
 
   // Whether a point on his view (-1 to 1 each way) is on her, or near enough, and not on rock before her.
   const at = new THREE.Vector2();
   const box = new THREE.Box3();
-  const spot = new THREE.Vector3();
+  const met = new THREE.Vector3();
   const hits = (x, y) => {
+    if (!cat.visible) return false;
     ray.setFromCamera(at.set(x, y), kitsune.camera);
     // The same box whichever way she's spun, or she'd slip out from under the pointer.
-    box.min.set(SPOT.x - TALL * 0.38 - SLOP, stand, SPOT.z - TALL * 0.3);
-    box.max.set(SPOT.x + TALL * 0.38 + SLOP, stand + TALL * (1 + POP) + SLOP, SPOT.z + TALL * 0.3);
-    if (!ray.ray.intersectBox(box, spot)) return false;
-    ray.far = spot.distanceTo(ray.ray.origin);
+    box.min.set(spot.x - TALL * 0.38 - SLOP, top - TALL * HIDDEN, spot.z - TALL * 0.3);
+    box.max.set(spot.x + TALL * 0.38 + SLOP, top + TALL * (1 - HIDDEN + POP) + SLOP, spot.z + TALL * 0.3);
+    if (!ray.ray.intersectBox(box, met)) return false;
+    ray.far = met.distanceTo(ray.ray.origin);
     const hidden = ray.intersectObjects(rock, false).length > 0;
     ray.far = Infinity;
     return !hidden;
@@ -168,9 +178,11 @@ export async function createIreliaCat({ renderer, kitsune, scene, still = false 
 
   const group = new THREE.Group().add(cat);
   group.traverse((object) => object.layers.set(KITSUNE_LAYER));
-  update(0, 0);
+  update(0, 0, false);
+  cat.visible = true; // to compile
   renderer.initTexture(picture);
   await renderer.compileAsync(group, kitsune.camera, scene);
+  cat.visible = false;
   kitsune.root.add(group);
   return {
     group, box, update, hits,

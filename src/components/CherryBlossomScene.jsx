@@ -15,7 +15,7 @@ import { closeInspo, openInspo } from './lawsonStage.js';
 import { drawSceneMirrors } from './sceneMirror.jsx';
 import { SCENE_PROGRESS_WEIGHT, releaseLoader, reportProgress, setStage } from '../bootLoader.js';
 import { downloadSceneFiles, sceneFile, sceneFileUrls, worldFileUrls } from './sceneFiles.js';
-import { onPageScroll, pageScrollY } from './pageScroll.js';
+import { onPageScroll, pageScrollShare, pageScrollY } from './pageScroll.js';
 import {
   SHOW_FRAME_METER, auditOff, createFrameProfiler, markFrame, markLoad, onTuningChange, setTargetFps, tuning,
 } from './frameStats.js';
@@ -428,7 +428,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let kitsuneGlow = null;
     let chimes = null;
     let kitsuneReady = false;
-    let irelia = null; // the cat, on the ledge to his right
+    let irelia = null; // the cat, behind his cliff
     let ireliaHovered = false;
     // Set if the kitsune couldn't load: the loading screen stops waiting for it.
     let kitsuneFailed = false;
@@ -451,7 +451,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       onReady: () => {
         kitsuneReady = true;
         // She comes after him, and he does without her if she doesn't.
-        createIreliaCat({ renderer, kitsune, scene, still: reduceMotion }).then((built) => {
+        createIreliaCat({ renderer, kitsune, scene, phone: mobileLayout, still: reduceMotion }).then((built) => {
           if (disposed) { built.dispose(); return; }
           irelia = built;
           if (import.meta.env.DEV && window.__cherryScene) window.__cherryScene.irelia = irelia;
@@ -675,7 +675,11 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let lastScrollAt = performance.now();
     let scrollPitch = 0;
     let targetScrollPitch = 0;
+    // Whether the page is almost at its end, where the cat comes up.
+    const NEAR_END = 0.86;
+    let nearEnd = pageScrollShare() > NEAR_END;
     const handleScrollPitch = () => {
+      nearEnd = pageScrollShare() > NEAR_END;
       if (!mobileLayout) return;
       const now = performance.now();
       const deltaY = pageScrollY() - lastScrollY;
@@ -1046,7 +1050,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           kitsune.setHighlight(experienceStage.cycleTail, cycleGlow(now));
           profiler.begin('kitsune: tails physics');
           kitsune.update(Math.min(windDt, 0.05), now, { turned: yosemiteShown > 0 });
-          irelia?.update(windDt, now / 1000);
+          irelia?.update(windDt, now / 1000, mobileLayout || nearEnd);
           chimes?.update(kitsune, kitsuneAlpha, Math.min(windDt, 0.05));
           profiler.end('kitsune: tails physics');
           const shown = kitsuneView(viewportWidth, viewportHeight);

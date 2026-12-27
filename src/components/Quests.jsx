@@ -4,6 +4,7 @@ import KitsuneCard from './experience/KitsuneCard.jsx';
 import KitsuneLore from './experience/KitsuneLore.jsx';
 import { onPageScroll, pageScrollY } from './pageScroll.js';
 import { MirrorHost } from './sceneMirror.jsx';
+import { playIreliaSong } from './experience/ireliaSong.js';
 import {
   MOBILE_SCENE_QUERY, experienceStage, onHoveredChange, onIrelia, onKitsuneShown, onKitsuneTap, openLore,
 } from './experience/experienceStage.js';
@@ -60,8 +61,19 @@ export default function Quests() {
   useEffect(() => onHoveredChange(setHovered), []);
   // Irelia's photos, over the page, which fades away as it does behind the lore (App.css).
   const [irelia, setIrelia] = useState(false);
-  const closeIrelia = useCallback(() => setIrelia(false), []);
-  useEffect(() => onIrelia(() => setIrelia(true)), []);
+  const stopSong = useRef(null);
+  const closeIrelia = useCallback(() => {
+    stopSong.current?.();
+    stopSong.current = null;
+    setIrelia(false);
+  }, []);
+  useEffect(() => {
+    const stopListening = onIrelia(() => {
+      stopSong.current ??= playIreliaSong();
+      setIrelia(true);
+    });
+    return () => { stopListening(); closeIrelia(); };
+  }, [closeIrelia]);
   useEffect(() => {
     if (!irelia) return undefined;
     document.body.dataset.lore = 'open';
