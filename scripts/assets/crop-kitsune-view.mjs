@@ -27,7 +27,7 @@ const DEFAULT_CAMERA = { position: [0.79, 1.479, 7.519], target: [-4.598, 3.677,
 const YAWS = [-2.5, 0, 2.5, 5, 7.5, 10, 12.5, 15, 17.5];
 const PITCHES = [-1.2, 0, 1.2];
 const ASPECTS = [0.78, 1, 1.33, 1.6, 1.78, 2, 2.4];
-// Phones show a crop of these views (kitsuneRig.js's PHONE_VIEW), so the same models serve them.
+// Phones show a crop of these views, so the same models serve them.
 
 // World placements of each mesh in the running scene, keyed by node name: read with the original
 // (uncompressed) models loaded, since compressing them folds an offset and scale into their nodes.

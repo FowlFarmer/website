@@ -776,11 +776,9 @@
   transform: none;
 }
 
-/* The kitsune with 3D off (StaticKitsune.jsx): baked stills over the backdrop, placed where the
-   live view draws him. The stills' layout is in units of the view's height (--u: the screen's
-   height, or 1/0.78 of its width on narrower screens, as the live camera keeps), measured from the
-   view's centre (x) and top (y); --s shrinks it to the bottom-right as the live view does. Sized
-   from the corner rather than transformed, so the light layers still add onto the backdrop. */
+/* The quests page's view with 3D off (StaticKitsune.jsx): pictures of it filling the screen. The frame is a
+   picture's shape, as large as covers the screen; what's cut off is mostly from the side and the top away
+   from him. */
 .static-kitsune {
   position: fixed;
   inset: 0;
@@ -793,28 +791,22 @@
   transition: opacity 450ms ease-in-out;
 }
 .static-kitsune[data-shown="true"] { opacity: 1; }
-.static-kitsune-backdrop {
+/* The pictures have the page's tint in them already. */
+.static-kitsune ~ .blossom-atmosphere { transition: opacity 450ms ease-in-out; }
+.static-kitsune[data-shown="true"] ~ .blossom-atmosphere { opacity: 0; }
+.static-kitsune-frame {
+  --wide: max(100cqw, 100cqh * var(--aspect));
+  --tall: calc(var(--wide) / var(--aspect));
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  left: calc(100cqw - var(--wide));
+  top: calc((100cqh - var(--tall)) * 0.7);
+  width: var(--wide);
+  height: var(--tall);
 }
-.static-kitsune-stills {
-  --u: min(100cqh, 128.2cqw);
-  position: absolute;
-  right: calc((50cqw - (var(--x) + var(--w)) * var(--u)) * var(--s));
-  bottom: calc((50cqh + var(--u) / 2 - (var(--y) + var(--h)) * var(--u)) * var(--s));
-  width: calc(var(--w) * var(--u) * var(--s));
-  height: calc(var(--h) * var(--u) * var(--s));
-}
-.static-kitsune-stills img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.static-kitsune-light { mix-blend-mode: plus-lighter; }
+.static-kitsune[data-kind="phone"] .static-kitsune-frame { left: calc((100cqw - var(--wide)) / 2); top: calc((100cqh - var(--tall)) * 0.8); }
+.static-kitsune-frame img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; }
+.static-kitsune-frame .static-kitsune-far { opacity: 0; transition: opacity 900ms ease-in-out; }
+.static-kitsune-frame[data-far="true"] .static-kitsune-far { opacity: 1; }
 
 /* The tail light tuner in the site's scene editor (quests page): below the menu bar, scrolling. */
 .kitsune-tuner--editor {
@@ -957,34 +949,5 @@
     font: 500 13px/1 'Inter Variable', sans-serif;
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
-  }
-}
-
-/* Phones with 3D off: the stills where the live band draws him (the bottom half of the visible
-   screen, no wider than 1.6 times its height), centred on where the phone camera looks and brought
-   in as it is (--px, --py, --zoom; StaticKitsune.jsx). --u is the band's view height, as the live
-   camera keeps it. Placed in the same layer as the backdrop, so the light layers still add onto it. */
-@media (max-width: 767px), (pointer: coarse) and (max-width: 1024px) {
-  .static-kitsune-backdrop { object-position: center bottom; }
-  .static-kitsune-stills {
-    /* The band shrunk to 0.65 (PHONE_KITSUNE_SCALE) in the bottom-right corner. */
-    --band: calc(50svh * 0.65);
-    --band-width: calc(min(100cqw, 80svh) * 0.65);
-    --u: min(var(--band), calc(var(--band-width) / 0.78));
-    right: auto;
-    bottom: auto;
-    left: calc(100cqw - var(--band-width) / 2 + (var(--x) - var(--px)) * var(--u) * var(--zoom));
-    top: calc(100cqh - var(--band) / 2 + (var(--y) - var(--py)) * var(--u) * var(--zoom));
-    width: calc(var(--w) * var(--u) * var(--zoom));
-    height: calc(var(--h) * var(--u) * var(--zoom));
-  }
-  /* On its side: the right half of the screen, full height, as the live view. */
-  @media (orientation: landscape) {
-    .static-kitsune-stills {
-      --band: 100cqh;
-      --band-width: 50cqw;
-      --u: min(100cqh, calc(50cqw / 0.78));
-      left: calc(75cqw + (var(--x) - var(--px)) * var(--u) * var(--zoom));
-    }
   }
 }
