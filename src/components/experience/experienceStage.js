@@ -81,6 +81,16 @@ export function onHoveredChange(listener) {
   return () => listeners.delete(listener);
 }
 
+// Irelia's photos (IreliaCollage.jsx): opened by a click on her, on the ledge to his right.
+const ireliaListeners = new Set();
+export function openIrelia() {
+  ireliaListeners.forEach((listener) => listener());
+}
+export function onIrelia(listener) {
+  ireliaListeners.add(listener);
+  return () => ireliaListeners.delete(listener);
+}
+
 // The lore popup: opened by a click on the kitsune, at the pointer; closed once the pointer moves
 // off him. Listeners hear the popup's position, or null when it closes.
 const loreListeners = new Set();

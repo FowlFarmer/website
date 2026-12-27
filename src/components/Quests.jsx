@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Gallery from './Gallery.jsx';
 import KitsuneCard from './experience/KitsuneCard.jsx';
 import KitsuneLore from './experience/KitsuneLore.jsx';
 import { onPageScroll, pageScrollY } from './pageScroll.js';
 import { MirrorHost } from './sceneMirror.jsx';
 import {
-  MOBILE_SCENE_QUERY, experienceStage, onHoveredChange, onKitsuneShown, onKitsuneTap, openLore,
+  MOBILE_SCENE_QUERY, experienceStage, onHoveredChange, onIrelia, onKitsuneShown, onKitsuneTap, openLore,
 } from './experience/experienceStage.js';
 import './experience/experience.css';
 
@@ -19,6 +19,8 @@ import './experience/experience.css';
 // page scrolls in its own area above him, fading out just before his head (experience.css). There's
 // no hover, so a tap on a tail picks its archon quest (CherryBlossomScene.jsx), and the lore opens
 // from a button in the corner instead of a tap on him.
+// Her photos only load once she's clicked.
+const IreliaCollage = lazy(() => import('./experience/IreliaCollage.jsx'));
 // Show the page anyway if the kitsune hasn't come in by then (a slow connection, a failed load).
 const REVEAL_FALLBACK_MS = 8000;
 // On phones he only starts loading on arrival, so there it waits no longer than the flight over takes.
@@ -56,6 +58,15 @@ export default function Quests() {
   const [scrolled, setScrolled] = useState(() => pageScrollY() > window.innerHeight * HINT_SCROLL_FRACTION);
 
   useEffect(() => onHoveredChange(setHovered), []);
+  // Irelia's photos, over the page, which fades away as it does behind the lore (App.css).
+  const [irelia, setIrelia] = useState(false);
+  const closeIrelia = useCallback(() => setIrelia(false), []);
+  useEffect(() => onIrelia(() => setIrelia(true)), []);
+  useEffect(() => {
+    if (!irelia) return undefined;
+    document.body.dataset.lore = 'open';
+    return () => { delete document.body.dataset.lore; };
+  }, [irelia]);
   // Phones: a tap on him moves the role card on, or, scrolled down the page, goes back up to it.
   // The "tap →" hint beside the scroll hint shows until the first.
   const [skips, setSkips] = useState(0);
@@ -143,6 +154,7 @@ export default function Quests() {
         {!phone && hint}
       </div>
       {phone && lore}
+      {irelia && <Suspense fallback={null}><IreliaCollage onClose={closeIrelia} /></Suspense>}
       {phone && revealed && hint}
       {phone && revealed && !tapped && <p className="scroll-hint tap-hint" aria-hidden="true">tap →</p>}
       {phone && revealed && (

@@ -9,7 +9,7 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { createScenePerformanceMonitor } from './scenePerformance.mjs';
 import { sceneViewport } from './sceneViewport.mjs';
 import {
-  MOBILE_SCENE_QUERY, closeLore, cycleGlow, experienceStage, openLore, setHovered as setKitsuneHovered, setKitsuneShown, tapKitsune,
+  MOBILE_SCENE_QUERY, closeLore, cycleGlow, experienceStage, openIrelia, openLore, setHovered as setKitsuneHovered, setKitsuneShown, tapKitsune,
 } from './experience/experienceStage.js';
 import { closeInspo, openInspo } from './lawsonStage.js';
 import { drawSceneMirrors } from './sceneMirror.jsx';
@@ -30,6 +30,7 @@ import { createFujiTerrain } from './scene/fujiTerrain.js';
 import { createLawsonStreet } from './scene/lawsonStreet.js';
 import { REFLECTED_LAYER } from './scene/lotSurface.js';
 import { createSceneEditor } from './scene/sceneEditor.js';
+import { createIreliaCat } from './scene/ireliaCat.js';
 import { loadKitsuneStage } from './scene/kitsuneLoad.js';
 import { kitsuneViewOf } from './scene/kitsuneView.js';
 import { createJourney } from './scene/journey.js';
@@ -427,6 +428,8 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let kitsuneGlow = null;
     let chimes = null;
     let kitsuneReady = false;
+    let irelia = null; // the cat, on the ledge to his right
+    let ireliaHovered = false;
     // Set if the kitsune couldn't load: the loading screen stops waiting for it.
     let kitsuneFailed = false;
     // Loading him (scene/kitsuneLoad.js): built, compiled, his textures up, his glow warmed.
@@ -438,14 +441,22 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       disposed: () => disposed,
       progress,
       onHover: (index) => {
-        document.body.style.cursor = index >= 0 ? 'pointer' : '';
+        document.body.style.cursor = index >= 0 || ireliaHovered ? 'pointer' : '';
         setKitsuneHovered(index);
       },
       onBuilt: (built) => {
         ({ kitsune, glow: kitsuneGlow, chimes } = built);
         if (import.meta.env.DEV && window.__cherryScene) Object.assign(window.__cherryScene, { kitsune, chimes });
       },
-      onReady: () => { kitsuneReady = true; },
+      onReady: () => {
+        kitsuneReady = true;
+        // She comes after him, and he does without her if she doesn't.
+        createIreliaCat({ renderer, kitsune, scene, still: reduceMotion }).then((built) => {
+          if (disposed) { built.dispose(); return; }
+          irelia = built;
+          if (import.meta.env.DEV && window.__cherryScene) window.__cherryScene.irelia = irelia;
+        }).catch((error) => console.error('Unable to load Irelia.', error));
+      },
       onFailed: () => { kitsuneFailed = true; },
     });
     // The quests page's own backdrop, the view from Yosemite Point (scene/yosemiteBackdrop.js): it
@@ -560,6 +571,21 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       const y = (window.innerHeight - event.clientY - view.y) / view.height;
       return x < 0 || x > 1 || y < 0 || y > 1 ? null : { x: x * 2 - 1, y: y * 2 - 1 };
     };
+    // The pointer (or a thumb, near enough) on the cat, and not on one of the page's cards. She's only
+    // there with the camera that backs away: without it that part of the cliff is never seen.
+    const onIreliaAt = (event, slop = 0) => {
+      if (!irelia || !flight || event.target.closest?.('.gallery-page > *, .popup, .popup-backdrop, .navbar')) return false;
+      return [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].slice(0, slop ? 5 : 1).some(([x, y]) => {
+        const at = kitsuneAt({ clientX: event.clientX + x * slop, clientY: event.clientY + y * slop });
+        return at && irelia.hits(at.x, at.y);
+      });
+    };
+    const hoverIrelia = (on) => {
+      if (on === ireliaHovered) return;
+      ireliaHovered = on;
+      irelia?.setHovered(on);
+      document.body.style.cursor = on || experienceStage.hovered >= 0 ? 'pointer' : '';
+    };
     const kitsunePointer = (event) => {
       const at = kitsuneAt(event);
       if (!at) {
@@ -587,6 +613,10 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       if (event.target.closest('a, button, input, textarea, select, label, video, iframe, dialog, [role="button"], [role="dialog"], [contenteditable], .media-frame, .navbar, .scene-editor-panel, .kitsune-tuner, .scene-performance-control, .popup-backdrop')) return;
       // On phones there's no hover: a tap on the kitsune moves the role card on (Quests.jsx); the
       // lore opens from its own button.
+      if (onIreliaAt(event, mobileLayout ? 14 : 0)) {
+        openIrelia();
+        return;
+      }
       if (mobileLayout) {
         if (tappedKitsune(event)) tapKitsune();
         return;
@@ -600,7 +630,10 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     const targetPointer = new THREE.Vector2();
     const petalWind = petalField.userData.wind;
     let lastWindFrameAt = performance.now();
-    const handlePointerLeave = () => petalWind.leave();
+    const handlePointerLeave = () => {
+      petalWind.leave();
+      hoverIrelia(false);
+    };
     const startTime = performance.now();
     let animationFrame;
     let visible = !document.hidden;
@@ -611,7 +644,10 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       targetPointer.x = (event.clientX / window.innerWidth - 0.5) * 2;
       targetPointer.y = (event.clientY / window.innerHeight - 0.5) * 2;
       kitsune?.setSway(targetPointer.x, -targetPointer.y);
-      if (event.pointerType === 'mouse') kitsunePointer(event);
+      if (event.pointerType === 'mouse') {
+        kitsunePointer(event);
+        hoverIrelia(onIreliaAt(event));
+      }
       if (!reduceMotion && !editor.editing() && event.pointerType === 'mouse') {
         petalWind.move(targetPointer.x, -targetPointer.y, performance.now() / 1000, camera.aspect);
       }
@@ -1010,6 +1046,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           kitsune.setHighlight(experienceStage.cycleTail, cycleGlow(now));
           profiler.begin('kitsune: tails physics');
           kitsune.update(Math.min(windDt, 0.05), now, { turned: yosemiteShown > 0 });
+          irelia?.update(windDt, now / 1000);
           chimes?.update(kitsune, kitsuneAlpha, Math.min(windDt, 0.05));
           profiler.end('kitsune: tails physics');
           const shown = kitsuneView(viewportWidth, viewportHeight);
@@ -1073,6 +1110,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       document.documentElement.style.removeProperty('--yosemite-shown');
       delete document.documentElement.dataset.yosemiteFlight;
       kitsuneGlow?.dispose();
+      irelia?.dispose();
       kitsune?.dispose();
       chimes?.dispose();
       setTargetFps(null);

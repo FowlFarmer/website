@@ -1,0 +1,99 @@
+/* Irelia's collage (IreliaCollage.jsx): photos and gifs packed in rows and columns, each leaning a
+   little. Wide enough to show all of it at once where the screen allows (its shape is about 1.58
+   wide to 1 tall), never narrower than is worth looking at; it scrolls when it's taller. */
+.popup.irelia-popup {
+  box-sizing: border-box;
+  width: min(1160px, 94vw, max(760px, calc((90vh - 74px) * 1.58 + 46px)));
+  padding-top: 48px;
+  /* The leaning corners must not bring up a sideways scrollbar. */
+  overflow-x: hidden;
+}
+
+/* The × stays in the corner while the collage scrolls under it on small screens, on a dark disc so
+   it shows over a picture. (Its top counts from inside the popup's padding, so it's negative.) */
+.irelia-popup > .popup-close {
+  position: sticky;
+  top: -40px;
+  right: auto;
+  z-index: 1;
+  display: block;
+  margin: -40px -8px 8px auto;
+  background: rgba(5, 5, 5, 0.35);
+}
+
+/* Its sides are in proportion from the start, so nothing moves as the pictures come in. */
+.irelia-collage {
+  position: relative;
+  /* Keeps the stickers under the ×. */
+  isolation: isolate;
+  display: flex;
+  width: 100%;
+}
+
+.irelia-row,
+.irelia-col {
+  display: flex;
+  flex-basis: 0;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.irelia-col {
+  flex-direction: column;
+}
+
+.irelia-item {
+  position: relative;
+  flex-basis: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  transform: rotate(var(--tilt));
+}
+
+.irelia-item img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Her stickers, over the photos' corners and edges. The shadow follows the cut-out. */
+.irelia-sticker {
+  position: absolute;
+  z-index: 1;
+}
+
+.irelia-sticker img {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .irelia-sticker:hover img {
+    animation: irelia-wiggle 380ms ease-in-out infinite;
+  }
+}
+
+@keyframes irelia-wiggle {
+  0%, 100% { transform: scale(1.06) rotate(-5deg); }
+  50% { transform: scale(1.06) rotate(5deg); }
+}
+
+@media (max-width: 560px) {
+  .popup.irelia-popup {
+    padding: 46px 12px 14px;
+  }
+
+  .irelia-popup > .popup-close {
+    top: -38px;
+    margin: -38px 0 6px auto;
+  }
+}
