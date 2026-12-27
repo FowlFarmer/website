@@ -20,10 +20,11 @@ import {
   SHOW_FRAME_METER, auditOff, createFrameProfiler, markFrame, markLoad, onTuningChange, setTargetFps, tuning,
 } from './frameStats.js';
 import {
-  EMPTY_POSE, DEFAULT_FOG_DENSITY, DEFAULT_BACKDROP_FOG_DENSITY, DEFAULT_SCENE_POSE, OBJECT_LABELS, TAB_LABELS, POSE_STORAGE_KEY, PARALLAX_CAMERA_SWAY, PARALLAX_FOCUS_SWAY, MOBILE_YAW_PERIOD, MOBILE_PITCH_SPEED, MOBILE_PITCH_SETTLE_MS, DESKTOP_PIXEL_RATIO_CAP, FRAME_SLACK_MS, FRAME_JUDGE_SETTLE_MS, FRAME_JUDGE_FRAMES, FRAME_LATE_SHARE, FRAME_CAP_KEY, SCROLL_SETTLE_MS, FADE_MS, LAYOUT_SETTLE_MS,
+  EMPTY_POSE, DEFAULT_FOG_DENSITY, DEFAULT_BACKDROP_FOG_DENSITY, DEFAULT_SCENE_POSE, OBJECT_LABELS, TAB_LABELS, POSE_STORAGE_KEY, PARALLAX_CAMERA_SWAY, PARALLAX_FOCUS_SWAY, MOBILE_YAW_PERIOD, MOBILE_PITCH_SPEED, MOBILE_PITCH_SETTLE_MS, DESKTOP_PIXEL_RATIO_CAP, FRAME_SLACK_MS, FRAME_JUDGE_SETTLE_MS, FRAME_JUDGE_FRAMES, FRAME_LATE_SHARE, FRAME_CAP_KEY, SCROLL_SETTLE_MS, TRIAL_MOST_MS, TRIAL_WANTED_MS, TRIAL_LEAST_RATIO, FADE_MS, LAYOUT_SETTLE_MS,
 } from './scene/sceneConfig.js';
 import { createFadeLayer } from './scene/fadeLayer.js';
 import { createStreakBlur } from './scene/streakBlur.js';
+import { createStage } from './scene/stage.js';
 import { createPetalField, seededRandom } from './scene/petalField.js';
 import { createDuskSky } from './scene/duskSky.js';
 import { createFujiTerrain } from './scene/fujiTerrain.js';
@@ -173,12 +174,17 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     orbitControls.target.set(0, 1.88, -2.8);
 
     // The pixel ratio: the display's, capped (or the preview's render settings, frameStats.js).
+    // `resolution`: the share of that this device was found to manage as the scene loaded (tryOut, below).
+    let resolution = 1;
+    const fullRatio = () => Math.min(window.devicePixelRatio, lowPower ? 1.1 : DESKTOP_PIXEL_RATIO_CAP);
     const pixelRatio = () => (captureMode ? (mobileLayout ? 2 : 1)
-      : tuning.pixelRatio ?? Math.min(window.devicePixelRatio, lowPower ? 1.1 : DESKTOP_PIXEL_RATIO_CAP));
+      : tuning.pixelRatio ?? fullRatio() * resolution);
     let renderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: tuning.antialias,
+        // The view's smoothed in a buffer of our own (scene/stage.js).
+        antialias: false,
+        depth: false,
         alpha: false,
         powerPreference: 'high-performance',
       });
@@ -198,6 +204,27 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.94;
     mount.appendChild(renderer.domElement);
+    // Where the frame's put together, and what the flight between the pages needs: all at their full sizes
+    // from the start, so that no frame has to stop and make one.
+    const stage = createStage(renderer, { smooth: tuning.antialias });
+    const yosemiteFade = createFadeLayer(renderer);
+    const streakBlur = createStreakBlur(renderer, stage);
+    const fitBuffers = () => [stage, yosemiteFade, streakBlur].forEach((each) => each.fit());
+    fitBuffers();
+    // A snapshot is of the scene alone: the page grades and tints it.
+    if (captureMode) stage.uniforms.uGrade.value = 0;
+    // The page's tint goes into the scene's own last pass once the canvas has faded in; till then, and on
+    // phones, whose canvas is taller than the window, it's laid over it (App.css .blossom-atmosphere).
+    const TINT_AFTER_MS = 1000;
+    let loadedAt = 0;
+    let tinted = false;
+    const tintScene = (now, yosemiteShown) => {
+      if (!tinted && !mobileLayout && !captureMode && loadedAt && now - loadedAt > TINT_AFTER_MS) {
+        tinted = true;
+        document.documentElement.dataset.sceneTinted = '';
+      }
+      stage.uniforms.uTint.value = tinted ? 1 - 0.85 * yosemiteShown : 0;
+    };
 
     const transformControls = new TransformControls(camera, renderer.domElement);
     const transformHelper = transformControls.getHelper();
@@ -394,6 +421,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         modelsReady = true;
 
         mount.dataset.sceneLoaded = 'true';
+        loadedAt = performance.now();
         markLoad('3D: scene up');
       })
       .catch((error) => {
@@ -434,7 +462,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let kitsuneFailed = false;
     // Loading him (scene/kitsuneLoad.js): built, compiled, his textures up, his glow warmed.
     const loadKitsune = () => loadKitsuneStage({
-      renderer, scene, loader, fromDownloads, compiled, environmentLoaded,
+      renderer, stage, scene, loader, fromDownloads, compiled, environmentLoaded,
       mobile: mobileLayout,
       frame: () => kitsuneFrame(),
       restoreViewport: () => renderer.setViewport(0, 0, viewportWidth, viewportHeight),
@@ -462,8 +490,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     // The quests page's own backdrop, the view from Yosemite Point (scene/yosemiteBackdrop.js): it
     // fades in over the photo as the store fades out. Without it, the photo stays.
     let yosemite = null;
-    let yosemiteFade = null;
-    let streakBlur = null;
     let yosemiteSettled = false;
     let yosemiteGlow = 0;
     // The camera backs away from him as the page scrolls (scene/yosemiteFlight.js). On a phone it's its camera
@@ -513,44 +539,83 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       const stopped = import.meta.env.DEV ? window.__cherryScene?.along : undefined; // held partway, for tests
       const go = stopped !== undefined ? journey.set(stopped) : !fadesStarted ? journey.set(wantKitsune ? 1 : 0) : journey.step(seconds, wantKitsune, yosemiteSettled && (kitsuneReady || kitsuneFailed), reduceMotion);
       fadesStarted = true;
+      showAsFar(go);
+    };
+    const showAsFar = (go) => {
       modelsAlpha = modelsReady ? go.home : 0;
       kitsuneAlpha = kitsuneReady ? go.guest : 0;
       setKitsuneShown(kitsuneAlpha > 0);
     };
-    // Once everything is loaded, a few frames drawn behind the loading screen in every state the
-    // page will show: the store and the kitsune each at full strength, then mid-fade (the fade's own
-    // layer), then as the page wants them. Whatever's left (textures to upload, a shader variant
-    // the compile missed, a buffer to allocate) happens here, not on the first switch between
-    // the pages. Then the loading screen goes.
+    // Once everything is loaded, a few frames drawn behind the loading screen, one at each stage of the way
+    // from one page to the other and back: whatever's left (textures to upload, a shader variant the compile
+    // missed) happens here, not on the first switch between the pages. Then the resolution's chosen
+    // (tryOut), the page's own view drawn, and the loading screen goes.
+    const WARM_AT = [0, 0.3, 0.42, 0.5, 0.58, 0.75, 1];
+    const WARM_FRAMES = WARM_AT.length + 2;
     let warmFrame = -1;
+    const warm = () => warmFrame >= WARM_FRAMES;
     const warmUp = () => {
-      if (warmFrame >= 4) return;
+      if (warm()) return;
       if (warmFrame < 0) {
         if (!modelsReady || !(kitsuneReady || kitsuneFailed) || !yosemiteSettled || mount.dataset.sceneLoaded !== 'true') return;
         warmFrame = 0;
       }
-      warmFrame += 1;
-      const wantKitsune = experienceStage.show === 'kitsune' && kitsuneReady;
-      if (warmFrame === 1) {
-        journey.set(0);
-        modelsAlpha = 1;
-        kitsuneAlpha = kitsuneReady ? 1 : 0;
-      } else if (warmFrame === 2) {
-        journey.set(0.5);
-        modelsAlpha = 1;
-        kitsuneAlpha = kitsuneReady ? 0.5 : 0;
-      } else {
-        journey.set(wantKitsune ? 1 : 0);
-        modelsAlpha = wantKitsune ? 0 : 1;
-        kitsuneAlpha = wantKitsune ? 1 : 0;
+      if (warmFrame === WARM_AT.length) {
+        setStage('resolution');
+        tryOut();
       }
-      setKitsuneShown(kitsuneAlpha > 0);
-      progress('warm-up', warmFrame / 4);
-      setStage(['first frame', 'fade frame', 'last frame', 'done'][warmFrame - 1]);
-      if (warmFrame === 4) {
+      const wanted = experienceStage.show === 'kitsune' ? 1 : 0;
+      showAsFar(journey.set(WARM_AT[warmFrame] ?? wanted));
+      warmFrame += 1;
+      progress('warm-up', warmFrame / WARM_FRAMES);
+      if (warmFrame === 1) setStage('first frame');
+      if (warm()) {
+        yosemiteGlow = 0;
+        setStage('done');
         markLoad('3D: warmed up');
         ready();
       }
+    };
+    // How long a frame takes this device's graphics chip, at either end of the journey, drawn a few at a
+    // time and waited for; and if that's too long for 60 a second, as fine a picture as it can manage. Done
+    // while loading, since changing it later means making every buffer again.
+    const onePixel = new Uint8Array(4);
+    const chipDone = () => {
+      const gl = renderer.getContext();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, onePixel);
+    };
+    const timeFrames = (at) => {
+      let least = Infinity;
+      showAsFar(journey.set(at));
+      const now = performance.now();
+      let drawn = 0;
+      // (The quicker of two goes: whatever else the machine's doing only ever slows it.)
+      for (let go = 0; go < 2; go += 1) {
+        const many = least > 60 && go ? 1 : 4;
+        drawFrame(now + (drawn += 1) * 16);
+        chipDone();
+        const from = performance.now();
+        for (let i = 0; i < many; i += 1) drawFrame(now + (drawn += 1) * 16);
+        chipDone();
+        least = Math.min(least, (performance.now() - from) / many);
+      }
+      return least;
+    };
+    const tryOut = () => {
+      if (captureMode || tuning.pixelRatio != null) return;
+      const floor = Math.min(1, TRIAL_LEAST_RATIO / fullRatio());
+      const places = yosemite && kitsuneReady ? [0, 1] : [0];
+      let took = [];
+      for (let tries = 0; tries < 3; tries += 1) {
+        took = places.map(timeFrames);
+        const slowest = Math.max(...took);
+        markLoad(`3D: ${slowest.toFixed(1)} ms a frame at ${pixelRatio().toFixed(2)}`);
+        if (slowest <= TRIAL_MOST_MS || resolution <= floor) break;
+        resolution = Math.max(floor, Math.floor(resolution * Math.sqrt(TRIAL_WANTED_MS / slowest) * 20) / 20);
+        resizeBuffers();
+      }
+      lastRenderedAt = lastWindFrameAt = performance.now();
+      mount.dataset.resolution = `${pixelRatio().toFixed(2)} (${took.map((ms) => ms.toFixed(1)).join(', ')} ms)`;
     };
     // Where the kitsune's view sits on screen, in CSS pixels from the bottom left: scaled down
     // about the bottom-right corner.
@@ -739,7 +804,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let safeViewportHeight = safeViewport.clientHeight || viewportHeight;
     let modelBottomInset = 0;
     const modelView = { x: 0, y: 0, width: 0, height: 0, scale: 1, storeWidth: 0 };
-    const fullView = { x: 0, y: 0, width: 0, height: 0 };
     let modelViewSignature = '';
     const visualViewport = window.visualViewport;
     const updateModelAnchor = () => {
@@ -772,10 +836,15 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       petalField.material.uniforms.uTanHalfFov.value = Math.tan(
         THREE.MathUtils.degToRad(camera.fov / 2),
       );
+      kitsune?.setAspect(width / height);
+      resizeBuffers();
+    };
+    // Every buffer, made again at the window's size and the resolution of the moment.
+    const resizeBuffers = () => {
       renderer.setPixelRatio(pixelRatio());
-      renderer.setSize(width, height);
+      renderer.setSize(viewportWidth, viewportHeight);
+      fitBuffers();
       const frame = kitsuneFrame();
-      kitsune?.setAspect(frame.width / frame.height);
       kitsuneGlow?.setSize(frame.width, frame.height, tuning.glowScale);
     };
 
@@ -807,7 +876,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
     let lateFrames = 0;
     // Called with each drawn frame's gap from the last: drops this device to 30 if it can't keep 60.
     const judgeFrame = (now, gap) => {
-      if (deviceCap !== 60 || tuning.frameCap != null || warmFrame < 4 || gap > 250) return;
+      if (deviceCap !== 60 || tuning.frameCap != null || !warm() || gap > 250) return;
       judgeFrom ||= now + FRAME_JUDGE_SETTLE_MS;
       if (now < judgeFrom || judgedFrames >= FRAME_JUDGE_FRAMES) return;
       judgedFrames += 1;
@@ -830,10 +899,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       const { cloudCount, cloudShape, cloudDensity, ...rest } = tuning;
       if (tuned === JSON.stringify(rest)) return;
       tuned = JSON.stringify(rest);
-      renderer.setPixelRatio(pixelRatio());
-      renderer.setSize(viewportWidth, viewportHeight);
-      const frame = kitsuneFrame();
-      kitsuneGlow?.setSize(frame.width, frame.height, tuning.glowScale);
+      resizeBuffers();
       petalField.geometry.instanceCount = Math.round(petalCount * tuning.petals);
       frameInterval = capFor() ? 1000 / capFor() : 0;
       setTargetFps(capFor() || null);
@@ -891,11 +957,19 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       }
       judgeFrame(now, now - lastRenderedAt);
       lastRenderedAt = now;
+      if (mount.dataset.sceneLoaded === 'true') updateFades(THREE.MathUtils.clamp((now - lastWindFrameAt) / 1000, 0, 0.05));
+      warmUp();
+      drawFrame(now);
+    };
+    // One frame, at `now`. Everything that needs a buffer of its own is drawn first (the clouds, the
+    // reflections, the other sky while it's coming in), then the whole view in one go into the stage
+    // (scene/stage.js), then onto the canvas: and over that, on the ledge, the kitsune and his glow.
+    const drawFrame = (now) => {
       const frameStart = performance.now();
       profiler.begin('update');
 
       // Watched only once warmed up: the warm-up's frames (behind the loading screen) are slow on purpose.
-      if (mount.dataset.sceneLoaded === 'true' && warmFrame >= 4 && !editor.editing() && !captureMode) {
+      if (mount.dataset.sceneLoaded === 'true' && warm() && !editor.editing() && !captureMode) {
         if (performanceMonitor.sample(now)) lowPerformanceRef.current?.();
       } else performanceMonitor.reset();
       const elapsed = (performance.now() - startTime) / 1000;
@@ -903,9 +977,7 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       const motionTime = reduceMotion ? 0.5 : held ?? elapsed;
       if (held == null) pointer.lerp(targetPointer, 0.035);
       if (captureMode) pointer.set(0, 0);
-      const windDt = (now - lastWindFrameAt) / 1000;
-      if (mount.dataset.sceneLoaded === 'true') updateFades(Math.min(windDt, 0.05));
-      warmUp();
+      const windDt = Math.max(0, now - lastWindFrameAt) / 1000;
       lastWindFrameAt = now;
       if (!reduceMotion && held == null) {
         if (petalWind.step(windDt, motionTime, camera.aspect)) {
@@ -936,10 +1008,17 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       renderer.autoClear = true;
       if (editor.editing()) {
         camera.layers.enableAll();
+        stage.begin(viewportWidth, viewportHeight);
         renderer.render(scene, camera);
+        stage.end();
+        renderer.setViewport(0, 0, viewportWidth, viewportHeight);
+        stage.show();
       } else {
         const yosemiteShown = yosemiteAlpha();
-        if (yosemiteShown !== yosemiteStyled) {
+        const { streaks } = journey.view;
+        tintScene(now, yosemiteShown);
+        // (Only where the page still lays its own tint over: setting it styles the whole page again.)
+        if (!tinted && yosemiteShown !== yosemiteStyled) {
           yosemiteStyled = yosemiteShown;
           document.documentElement.style.setProperty('--yosemite-shown', yosemiteShown.toFixed(3));
         }
@@ -1015,11 +1094,17 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
           scene.background = background;
           profiler.end('reflections');
         }
+        const drawFade = drawHome && yosemiteShown > 0;
+        if (drawFade) yosemiteFade.draw(yosemite.scene, yosemite.camera);
+        scene.background = null; // the sky covers it all
         aimWorld(view, 20, 9000);
+        // Half as fine is plenty for what's about to be smeared.
+        stage.begin(viewportWidth, viewportHeight, streaks > 0.5);
+        renderer.autoClear = false;
         profiler.begin('sky');
         if (drawHome) {
           // No lower than where the street's own ground begins: all under that is painted over.
-          const covered = drawStreet ? street.horizon(worldCamera, viewportHeight) : 0;
+          const covered = drawStreet ? street.horizon(worldCamera, viewportHeight) * stage.share : 0;
           renderer.setScissorTest(covered > 0);
           if (covered > 0) renderer.setScissor(0, covered, viewportWidth, viewportHeight);
           drawWorld(motionTime);
@@ -1027,24 +1112,32 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         }
         else renderer.render(yosemite.scene, yosemite.camera);
         profiler.end('sky');
-        scene.background = null;
-        renderer.autoClear = false;
-        renderer.clearDepth();
-        aimWorld(view, 2, 400);
-        worldCamera.layers.set(1);
-        profiler.begin('store & rider');
-        fullView.width = viewportWidth;
-        fullView.height = viewportHeight;
-        if (!drawStreet) {
-          // Still compiling (or not loaded): nothing to draw yet.
-        } else renderer.render(scene, worldCamera);
-        profiler.end('store & rider');
-        if (drawHome && yosemiteShown > 0) {
-          yosemiteFade ??= createFadeLayer(renderer, { finished: true });
-          yosemiteFade.render(yosemite.scene, yosemite.camera, fullView, yosemiteShown, { streaks: journey.view.streaks, flown: journey.view.flown });
+        if (drawStreet) {
+          renderer.clearDepth();
+          aimWorld(view, 2, 400);
+          worldCamera.layers.set(1);
+          profiler.begin('store & rider');
+          renderer.render(scene, worldCamera);
+          profiler.end('store & rider');
         }
-        renderer.autoClear = false;
-        if (kitsuneShown() && !auditOff('kitsune')) {
+        if (drawFade) yosemiteFade.put(yosemiteShown, { streaks, flown: journey.view.flown });
+        // No blossoms over Yosemite: they go as it comes.
+        if (!auditOff('petals') && yosemiteShown < 1) {
+          renderer.clearDepth();
+          camera.layers.set(2);
+          camera.rotateX(journey.view.rise * 0.7);
+          camera.updateMatrixWorld();
+          profiler.begin('falling petals');
+          petalField.material.uniforms.uOpacity.value = 1 - yosemiteShown;
+          renderer.render(scene, camera);
+          profiler.end('falling petals');
+        }
+        stage.end();
+        renderer.setViewport(0, 0, viewportWidth, viewportHeight);
+        if (streaks > 0) streakBlur.render(streaks, journey.view.flown);
+        else stage.show();
+        // (He's never in sight while there are streaks: journey.js.)
+        if (kitsuneShown() && streaks === 0 && !auditOff('kitsune')) {
           if (!experienceStage.hover) kitsune.clearHover();
           // The role card's cycling tail lights up and fades out over its turn.
           kitsune.setHighlight(experienceStage.cycleTail, cycleGlow(now));
@@ -1060,20 +1153,6 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
         }
         // The tails' chimes fade out as soon as the page heads off the quests page, and back in on return.
         chimes?.setPresent(experienceStage.show === 'kitsune');
-        renderer.setViewport(0, 0, viewportWidth, viewportHeight);
-        renderer.clearDepth();
-        camera.layers.set(2);
-        camera.rotateX(journey.view.rise * 0.7);
-        camera.updateMatrixWorld();
-        profiler.begin('falling petals');
-        // No blossoms over Yosemite: they go as it comes.
-        petalField.material.uniforms.uOpacity.value = 1 - yosemiteShown;
-        if (!auditOff('petals') && yosemiteShown < 1) renderer.render(scene, camera);
-        profiler.end('falling petals');
-        if (journey.view.streaks > 0) {
-          streakBlur ??= createStreakBlur(renderer);
-          streakBlur.render(journey.view.streaks, journey.view.flown);
-        }
         scene.background = background;
         if (import.meta.env.DEV) {
           const signature = `${view.x}|${view.y}|${view.width}|${view.height}`;
@@ -1108,8 +1187,10 @@ export default function CherryBlossomScene({ onLowPerformance, onReady }) {
       experienceStage.supported = false;
       street?.dispose();
       duskSky?.dispose();
-      yosemiteFade?.dispose();
-      streakBlur?.dispose();
+      stage.dispose();
+      yosemiteFade.dispose();
+      streakBlur.dispose();
+      delete document.documentElement.dataset.sceneTinted;
       yosemite?.dispose();
       document.documentElement.style.removeProperty('--yosemite-shown');
       delete document.documentElement.dataset.yosemiteFlight;

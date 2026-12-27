@@ -15,7 +15,7 @@ import { createYosemiteLedge } from './yosemiteLedge.js';
 // the loading screen as it goes (`progress`, the stage), hands what it built to `onBuilt` (the
 // kitsune, his glow, the chimes), then calls `onReady`, or `onFailed` if anything gave out.
 export function loadKitsuneStage({
-  renderer, scene, loader, fromDownloads, compiled, environmentLoaded, mobile,
+  renderer, stage, scene, loader, fromDownloads, compiled, environmentLoaded, mobile,
   frame, restoreViewport, disposed, progress, onHover, onBuilt, onReady, onFailed,
 }) {
   let kitsune = null;
@@ -75,7 +75,7 @@ export function loadKitsuneStage({
         const chimes = createChimes();
         const size = frame();
         kitsune.setAspect(size.width / size.height);
-        kitsuneGlow = hologram.createGlowLayer(renderer, scene, kitsune.camera);
+        kitsuneGlow = hologram.createGlowLayer(renderer, scene, kitsune.camera, stage);
         kitsuneGlow.setSize(size.width, size.height, tuning.glowScale);
         onBuilt({ kitsune, glow: kitsuneGlow, chimes });
         markLoad('kitsune: built');

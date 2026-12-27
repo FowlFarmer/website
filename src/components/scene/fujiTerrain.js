@@ -117,8 +117,9 @@ export function createFujiTerrain({ buffer, relief, hazeUniform, random, lowPowe
         float altitude = vAt.y * 10.0 + ${EYE_ALTITUDE.toFixed(1)};
         // The mountain's own snow, scoria and forest, as pale as the satellite found them.
         float sun = panel(0.0), open = panel(1.0), pale = panel(2.0);
-        float grain = fbm(vAt.xz * 1.9);
         float cover = smoothstep(0.16, 0.42, pale);
+        // (Neither this nor the mist below is worked out where none of it would show.)
+        float grain = cover < 1.0 ? fbm(vAt.xz * 1.9) : 0.5;
         vec3 bareGround = mix(vec3(0.80, 0.98, 1.05), vec3(1.16, 0.96, 0.94), smoothstep(1900.0, 2500.0, altitude));
         vec3 ground = pale * mix(bareGround, vec3(0.95, 0.98, 1.08), cover) * mix(0.72 + 0.56 * grain, 1.0, cover);
         ground = min(ground, vec3(0.88));
@@ -144,9 +145,11 @@ export function createFujiTerrain({ buffer, relief, hazeUniform, random, lowPowe
         left *= 1.0 - 0.30 * skim * smoothstep(1300.0, 1900.0, altitude);
         color = color * left + airGlow(ray) * (1.0 - left);
         // Ground mist, lying in the forest's hollows.
-        float mist = fbm(vec2(vAt.x * 0.010 + uTime * 0.006, vAt.y * 0.09 - uTime * 0.003));
         float band = exp(-pow((altitude - 1120.0) / 170.0, 2.0));
-        color = mix(color, airGlow(ray) * 1.10, band * smoothstep(0.42, 0.74, mist) * 0.45);
+        if (band > 0.002) {
+          float mist = fbm(vec2(vAt.x * 0.010 + uTime * 0.006, vAt.y * 0.09 - uTime * 0.003));
+          color = mix(color, airGlow(ray) * 1.10, band * smoothstep(0.42, 0.74, mist) * 0.45);
+        }
         vec4 sheet = lowCloud(ray, km);
         color = color * (1.0 - sheet.a) + sheet.rgb;
         // Into the sky's own land at its foot (duskSky.js).
