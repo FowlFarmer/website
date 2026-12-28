@@ -79,19 +79,26 @@ export const MOBILE_PITCH_SPEED = 1600;
 export const MOBILE_PITCH_SETTLE_MS = 70;
 // Desktop renders at up to 2 pixels per CSS pixel, a Retina screen's own: the owner's choice, for the
 // view on the quests page. It costs roughly twice the GPU time of 1.5 (measured with the frame
-// meter's audit), and a device that can't keep up drops to 30 frames a second (below).
+// meter's audit); a device that can't manage it gets less (TRIAL_MOST_MS, below).
 export const DESKTOP_PIXEL_RATIO_CAP = 2;
+// As the scene loads, frames are timed on the graphics chip. Where one takes longer than TRIAL_MOST_MS, the
+// resolution's brought down to where it should take TRIAL_WANTED_MS (60 a second leaves 16.7, some of it the
+// browser's; the limit's well over that, since an M4 Mac at full Retina, the owner's choice, takes 13 to 18), but never under TRIAL_LEAST_RATIO pixels per CSS pixel.
+export const TRIAL_MOST_MS = 24;
+export const TRIAL_WANTED_MS = 12;
+export const TRIAL_LEAST_RATIO = 0.85;
 // How early (ms) a frame can come and still count against the frame cap.
 export const FRAME_SLACK_MS = 2;
 // Every device starts at 60 frames a second, phones included, and drops to 30 if it can't keep up
 // (a steady 30 reads smoother than a ragged 45): judged over the first FRAME_JUDGE_FRAMES frames
 // after FRAME_JUDGE_SETTLE_MS past the warm-up, late meaning over 1.5 frames apart, dropping if more
 // than FRAME_LATE_SHARE of them are. Remembered on the device (FRAME_CAP_KEY), so a phone that
-// can't keep up starts at 30 next time instead of stuttering through the judging again.
+// can't keep up starts at 30 next time instead of stuttering through the judging again. (A new name whenever the scene
+// gets much quicker, so that those once found too slow are tried again.)
 export const FRAME_JUDGE_SETTLE_MS = 2000;
 export const FRAME_JUDGE_FRAMES = 180;
 export const FRAME_LATE_SHARE = 0.2;
-export const FRAME_CAP_KEY = 'scene-frame-cap';
+export const FRAME_CAP_KEY = 'scene-frame-cap-2';
 // How long after the page last scrolled it counts as still scrolling (the preview's render settings).
 export const SCROLL_SETTLE_MS = 150;
 // The quests page's kitsune draws on its own layer, with its own camera and lights.

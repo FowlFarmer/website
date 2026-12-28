@@ -27,7 +27,7 @@ export function createJourney() {
     const down = ease(clamp(at * 2 - 1, 0, 1));
     view.away = smoothstep(at, 0.46, 0.54); // how much of the sky is the other's
     view.home = view.away < 1 ? 1 : 0;
-    view.guest = smoothstep(down, 0.32, 0.94); // the kitsune, coming up into view
+    view.guest = smoothstep(down, 0.38, 0.94); // the kitsune, coming up into view, never amid the streaks
     view.rise = RISE * up;
     view.lift = LIFT * up ** 2;
     view.drop = DROP * (1 - down);

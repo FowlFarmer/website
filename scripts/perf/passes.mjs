@@ -28,7 +28,7 @@ console.log(await page.evaluate(async (times) => {
   const named = (test) => meshes.filter((object) => test(object.material?.name ?? '', object));
   const without = {
     'nothing (all of it)': {},
-    'the reflections': { skip: (what, camera) => what === scene && renderer.getRenderTarget() !== null },
+    'the reflections': { skip: (what, camera) => what === scene && camera.layers.mask === 32 },
     'the sky': { hide: named((name, object) => object.renderOrder === -15) },
     'the sky and Fuji': { skip: (what, camera) => what === scene && camera.layers.mask === 1 },
     'the street': { skip: (what, camera) => what === scene && camera.layers.mask === 2 },

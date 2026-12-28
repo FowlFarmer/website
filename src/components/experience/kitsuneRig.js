@@ -69,12 +69,6 @@ function tailPoseMatrix(frame, pose) {
     .multiply(new THREE.Matrix4().makeTranslation(-frame.anchor.x, -frame.anchor.y, -frame.anchor.z));
 }
 
-// The phone layout's view with 3D off (StaticKitsune.jsx; the live scene's is yosemiteFlight.js's): a crop of desktop's view at rest, `zoom` times
-// closer, centred at (x, y) (across from the centre and down from the top, in units of desktop's
-// view height). Only ever a crop, so it shows nothing desktop can't: the models are cut down to
-// what desktop sees. The 3D-off stills' phone placement (layout.json) is the same crop.
-export const PHONE_VIEW = { x: 0.4287, y: 0.6, zoom: 1.25 };
-
 // Every tail material in use, so the light tuner (TailLightTuner.jsx) can change them live.
 const liveTailMaterials = new Set();
 export function setColorTuning(color, patch) {
@@ -620,7 +614,7 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
 
   return {
     root, camera, base, target, seat, heldView, setPlacement, setAspect, pointer, hits, setSway, turnCamera, update, lookAtHim, dispose,
-    // The tails' invisible hover shells, in tail order (for baking the stills' hover map).
+    // The tails' invisible hover shells, in tail order.
     hoverShells,
     clearHover: () => setHovered(-1),
     setHighlight,

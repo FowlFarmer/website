@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import NavBar from './components/NavBar.jsx';
 // The quests page (its cards, the gallery and the traced region emblems) is its own download: the
@@ -21,11 +21,6 @@ import FrameMeter from './components/FrameMeter.jsx';
 import { PERFORMANCE_PATH, SHOW_FRAME_METER } from './components/frameStats.js';
 import { pageScrollTo } from './components/pageScroll.js';
 import { holdLoader, releaseLoader, setStage } from './bootLoader.js';
-
-// Dev only: bake the 3D-off kitsune stills (components/experience/bakeKitsuneStills.js).
-if (import.meta.env.DEV) {
-  window.__bakeKitsuneStills = () => import('./components/experience/bakeKitsuneStills.js').then((bake) => bake.bakeKitsuneStills());
-}
 
 import { Analytics } from "@vercel/analytics/react"
 // framer-motion's lightweight components (m, imported as motion) with just the animation features
@@ -106,9 +101,12 @@ function FadeRoutes() {
       main.removeEventListener('transitionend', onFaded);
       window.clearTimeout(fallback);
       pageScrollTo({ top: 0, behavior: 'instant' });
-      setHomecoming(shown.pathname === '/quests' && location.pathname === '/self');
-      setShown(location);
-      setLeaving(false);
+      // A transition: the new page is worked out a few ms at a time, between the frames of the flight behind.
+      startTransition(() => {
+        setHomecoming(shown.pathname === '/quests' && location.pathname === '/self');
+        setShown(location);
+        setLeaving(false);
+      });
     };
     const onFaded = (event) => {
       if (event.target === main && event.propertyName === 'opacity') swap();

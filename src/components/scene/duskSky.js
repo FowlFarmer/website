@@ -116,20 +116,27 @@ export function createDuskSky(cloudMap, { small = false } = {}) {
   mesh.frustumCulled = false;
   // After the mountain, and at the back of the depth buffer: none of it is drawn behind there.
   mesh.renderOrder = -15;
-  mesh.onBeforeRender = (renderer, scene, camera) => {
-    uniforms.uUnproject.value.copy(camera.projectionMatrixInverse);
-    uniforms.uTurn.value.copy(camera.matrixWorld);
+  const seeClouds = () => {
     // All the sky the mountain's own cloud can be in, whatever the view: were it only what's on the screen, a
     // quick look round would find some missing, and it'd be drawn again in a rush, for all to see.
     const { x, y } = clouds.low.summit;
     const bearing = Math.atan2(x, -y);
     clouds.see(THREE.MathUtils.radToDeg(bearing + Math.atan(REACH.west)), THREE.MathUtils.radToDeg(bearing + Math.atan(REACH.east)), 10);
   };
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    uniforms.uUnproject.value.copy(camera.projectionMatrixInverse);
+    uniforms.uTurn.value.copy(camera.matrixWorld);
+    seeClouds();
+  };
   return {
     mesh,
     // The low cloud is drawn over the mountain too (fujiTerrain.js), with these, and gathers round it.
     low: clouds.low,
-    prepare: clouds.prepare,
+    // Once the mountain's placed (fujiTerrain.js): its cloud's drawn only where it can be.
+    prepare: (renderer, stopped) => {
+      seeClouds();
+      return clouds.prepare(renderer, stopped);
+    },
     update: (renderer, seconds) => { uniforms.uTime.value = seconds; clouds.update(renderer, seconds); },
     dispose: clouds.dispose,
   };

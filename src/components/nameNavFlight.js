@@ -2,6 +2,7 @@ import { PIECE_DIRECTIONS, petalRadius, shapeMask, tessellate, tracePiece } from
 import { prepareNavPieces } from './calligraphyPetals.js';
 import { navHeld, setNavFormation } from './navFormation.js';
 import { onPageScroll, pageScrollY } from './pageScroll.js';
+import { loaderHidden } from '../bootLoader.js';
 
 // Scrolling past the intro, the name is worn away by the wind into the menu bar: specks lift off
 // from all over it, the lightest first (the slivers along thin strokes and stroke ends), then
@@ -500,7 +501,9 @@ export function createNavFlight({ glyphs, wrapper, canvas, unitScale, setGlyphMo
     usePieces(baked) {
       if (!pieces) {
         pieces = baked;
-        if (!arriving) tileBarWhenIdle();
+        // Behind the loading screen, at once.
+        if (!loaderHidden()) prepareBar();
+        else if (!arriving) tileBarWhenIdle();
       }
       comeDown();
     },

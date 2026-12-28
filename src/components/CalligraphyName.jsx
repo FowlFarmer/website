@@ -5,6 +5,7 @@ import { loadBakedPetals, prepareGlyphPetals, wordFontReady } from './calligraph
 import { createNavFlight } from './nameNavFlight.js';
 import { setNavFormHandler, setNavFormation } from './navFormation.js';
 import { onPageScroll, pageScrollY } from './pageScroll.js';
+import { holdLoader, releaseLoader } from '../bootLoader.js';
 
 // Canvas bleed around the banner, in viewBox units, so petals can drift past it.
 const BLEED = 110;
@@ -451,6 +452,8 @@ export default function CalligraphyName() {
     const cancelIdle = window.cancelIdleCallback || window.clearTimeout;
     let idleTasks = [];
     let unmounted = false;
+    // The loading screen waits for them, and for the bar they tile.
+    holdLoader('name petals');
     loadBakedPetals().then((baked) => {
       if (unmounted) return;
       if (baked) {
@@ -467,7 +470,7 @@ export default function CalligraphyName() {
           idle(() => navFlight?.prepare()),
         ];
       });
-    });
+    }).finally(() => releaseLoader('name petals'));
     const observer = new ResizeObserver(resize);
     observer.observe(wrapper);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });

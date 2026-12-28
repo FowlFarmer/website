@@ -1,12 +1,16 @@
-// The 2D kitsune's files (StaticKitsune.jsx: the quests page with 3D off), fetched ahead so that
-// page never waits on them: behind the loading screen when 3D is off from the start, at once when a
-// first load settles for 3D off, after the 3D files otherwise (SceneBackground.jsx). The images are
-// kept here, decoded, so the browser has them in memory when the page asks.
-export const STILLS_BASE = '/kitsune-stills';
-const TAILS = 6;
+// The quests page's pictures with 3D off (StaticKitsune.jsx), taken from the live scene by
+// scripts/dev/shoot-stills.mjs, and fetched ahead so that page never waits on them: behind the loading screen
+// when 3D is off from the start, at once when a first load settles for 3D off, after the 3D files otherwise
+// (SceneBackground.jsx). They're kept here, decoded, so the browser has them in memory when the page asks.
+const BASE = '/kitsune-stills';
+export const TAILS = 6;
+// Upright screens have their own, as they do for the home page's (SceneBackground.jsx).
+export const UPRIGHT_QUERY = '(max-aspect-ratio: 1/1)';
+export const stillUrl = (kind, name) => `${BASE}/${kind}-${name}.webp`;
+export const mapUrl = (kind, name) => `${BASE}/${kind}-${name}-map.png`;
 const kept = [];
 let layout = null;
-let stills = null;
+const stills = {};
 
 const image = (url) => {
   const element = new Image();
@@ -15,20 +19,19 @@ const image = (url) => {
   return element.decode().catch(() => {});
 };
 
-// Its layout (where the stills sit), fetched once for everyone who asks.
+// Each kind's shape, and where in it the lit tails' pictures lie (shares of it), fetched once for everyone.
 export const kitsuneStillsLayout = () => {
-  layout ??= fetch(`${STILLS_BASE}/layout.json`).then((response) => response.json());
+  layout ??= fetch(`${BASE}/layout.json`).then((response) => response.json());
   return layout;
 };
 
 // Resolves once they're all in (failures included: the page copes as before).
-export function preloadKitsuneStills({ mobile }) {
-  stills ??= Promise.all([
+export function preloadKitsuneStills() {
+  const kind = window.matchMedia(UPRIGHT_QUERY).matches ? 'phone' : 'wide';
+  stills[kind] ??= Promise.all([
     kitsuneStillsLayout().catch(() => {}),
-    image(`${STILLS_BASE}/hover-map.png`),
-    image(mobile ? '/images/scene/fuji-mobile.jpg' : '/images/scene/fuji_hd.jpg'),
-    ...['rest', ...Array.from({ length: TAILS }, (_, tail) => `tail-${tail}`)]
-      .flatMap((name) => ['shade', 'light'].map((kind) => image(`${STILLS_BASE}/${name}-${kind}.webp`))),
+    ...['near', 'far'].flatMap((name) => [image(stillUrl(kind, name)), image(mapUrl(kind, name))]),
+    ...Array.from({ length: TAILS }, (_, tail) => image(stillUrl(kind, `near-tail-${tail}`))),
   ]);
-  return stills;
+  return stills[kind];
 }
