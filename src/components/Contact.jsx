@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import CoffeeChats from './CoffeeChats.jsx';
 
 export default function Contact() {
   const email = "theodorez888@gmail.com";
@@ -53,8 +54,7 @@ export default function Contact() {
             </a>
           </div>
 
-          <div style={{height: "40px"}} />
-          <div style={{height: "100px"}} />
+          <CoffeeChats />
         </div>
 
         <div style={{textAlign: "right"}}>
