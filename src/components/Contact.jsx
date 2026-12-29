@@ -1,6 +1,10 @@
 import React, { useEffect } from 'react';
 import CoffeeChats from './CoffeeChats.jsx';
 
+// The popup coffee chats (28 Dec 2026) are over. For another: new times in api/coffee.py, the end and
+// the date's wording in CoffeeChats.jsx, then true here.
+const COFFEE_CHATS = false;
+
 export default function Contact() {
   const email = "theodorez888@gmail.com";
   const subject = encodeURIComponent("Hey Theodore!");
@@ -54,7 +58,7 @@ export default function Contact() {
             </a>
           </div>
 
-          <CoffeeChats />
+          {COFFEE_CHATS ? <CoffeeChats /> : <div style={{height: "140px"}} />}
         </div>
 
         <div style={{textAlign: "right"}}>
