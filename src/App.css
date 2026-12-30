@@ -2112,6 +2112,44 @@ body[data-lore="open"] :is(.navbar, .kitsune-role-slot, .world-quests) {
   opacity: 0.75;
 }
 
+/* Large Language Mob (cards/largeLanguageMob.jsx): a picture of the mob, and the newest line of
+   its story on a strip of the typewriter's paper. */
+.mob-picture {
+  display: block;
+  flex: 0 0 auto;
+  width: 200px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.mob-picture img {
+  display: block;
+  width: 100%;
+}
+
+.mob-story {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-radius: 3px;
+  background: #fff;
+  color: #141414;
+  font: 0.85rem/1.5 "Courier Prime", "Courier New", Courier, monospace;
+  text-shadow: none;
+  overflow-wrap: anywhere;
+}
+
+.mob-story small {
+  display: block;
+  margin-bottom: 2px;
+  color: #666;
+  font-size: 0.72rem;
+}
+
+@media (max-width: 600px) {
+  .mob-picture { width: 100%; }
+}
+
 /* An other-hackathon-project thumbnail (Gallery.jsx): its tagline shows over its bottom on a dark
    fade while hovered. */
 .hack-thumb {
