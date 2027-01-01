@@ -26,7 +26,7 @@ const el = (html) => { const d = document.createElement('div'); d.innerHTML = ht
 const sleep = (ms) => new Promise((r) => setTimeout(r, window.__fast ? 4 : ms));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-let s = null, board = null, mode = null, busy = false, lastViewer = null, stepId = 0, prevHand = null, started = false;
+let hinted = false, s = null, board = null, mode = null, busy = false, lastViewer = null, stepId = 0, prevHand = null, started = false;
 const pc = (p) => css(s.players[p].color);
 
 // ---------------------------------------------------------------- persistence
@@ -157,7 +157,7 @@ function renderActions() {
   if (ph !== 'roll' && ph !== 'main') { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
   const can = (c) => R.canAfford(p, c) ? '' : 'off';
-  const btn = (id, label, ic, cost, extra = '') => `<button class="act ${extra}" data-a="${id}">${SVG[ic]}<span>${label}</span>${cost ? costDots(cost) : '<span class="cost"></span>'}</button>`;
+  const btn = (id, label, ic, cost, extra = '') => `<button class="act ${extra}" data-a="${id}" title="${cost ? costText(cost) : ''}">${SVG[ic]}<span>${label}</span>${cost ? costDots(cost) : '<span class="cost"></span>'}</button>`;
   const devOk = p.dev.some((d) => !d.played && d.t !== 'vp') || (R.canAfford(p, R.COST.dev) && s.deck.length);
   if (ph === 'roll') {
     box.innerHTML = btn('dev', 'Dev card', 'dev', null, devOk ? '' : 'off') + btn('roll', 'Roll dice', 'roll', null, 'primary');
@@ -205,6 +205,7 @@ async function step() {
   }
   render();
   const color = s.players[s.cur].color;
+  if (!hinted && matchMedia('(pointer: coarse)').matches && ['setup-settlement', 'main', 'robber'].includes(s.phase)) { hinted = true; toast('Tap a glowing spot to preview, tap it again to place.'); }
   switch (s.phase) {
     case 'setup-settlement': board.setTargets({ kind: 'vertex', ids: R.legalSettlements(s, s.cur, true), color, ghost: 's' }, pickSetupSettlement); break;
     case 'setup-road': board.setTargets({ kind: 'edge', ids: R.legalRoads(s, s.cur, s.lastSettle), color, ghost: 'r' }, pickSetupRoad); break;
@@ -419,9 +420,28 @@ async function sendOffer(other, offer) {
   render(); tradeModal('players');
 }
 
+// ---------------------------------------------------------------- reference card
+function helpModal() {
+  const imgs = (c) => R.RES.flatMap((r) => Array(c[r] || 0).fill(`<img src="${icon(r)}" alt="${NAMES[r]}" title="${NAMES[r]}">`)).join('');
+  const row = (name, c, note) => `<div class="cost-row"><b>${name}</b><span>${imgs(c)}</span><em>${note}</em></div>`;
+  ask((done) => {
+    const n = el(`<div class="panel glass" style="width:min(600px,100%)"><h2>Building costs</h2><p>The card every player keeps beside the board.</p>
+      ${row('Road', R.COST.road, '')}${row('Settlement', R.COST.settlement, '1 point')}${row('City', R.COST.city, '2 points')}${row('Development card', R.COST.dev, '')}
+      <div class="sub">Points · first to ${R.WIN_VP} wins</div>
+      <p style="margin:6px 0 2px">Settlement 1 · City 2 · Longest Road (5+ roads) 2 · Largest Army (3+ knights) 2 · Victory Point card 1</p>
+      <div class="sub">Trading</div>
+      <p style="margin:6px 0 2px">4 : 1 with the bank, 3 : 1 at a general harbour, 2 : 1 at a matching harbour, or bargain with the other players.</p>
+      <div class="sub">A seven</div>
+      <p style="margin:6px 0 10px">Anyone holding more than seven cards discards half. The roller moves the robber and steals a card.</p>
+      <div class="row"><button class="btn gold" id="ok">Got it</button></div></div>`);
+    n.querySelector('#ok').onclick = () => { sfx.click(); done(); };
+    return n;
+  });
+}
+
 // ---------------------------------------------------------------- the end
 async function win() {
-  sfx.win(); board.clearTargets(); busy = true;
+  sfx.win(); board.clearTargets(); busy = true; board.orbit(true);
   const cf = el('<div class="confetti"></div>'); document.body.appendChild(cf);
   for (let i = 0; i < 120; i++) { const c = document.createElement('i'); c.style.cssText = `left:${Math.random() * 100}%;background:${css(PALETTE[i % PALETTE.length])};animation-duration:${2.5 + Math.random() * 3}s;animation-delay:${Math.random() * 1.5}s;transform:rotate(${Math.random() * 360}deg)`; cf.appendChild(c); }
   setTimeout(() => cf.remove(), 8000);
@@ -431,12 +451,14 @@ async function win() {
     <div class="row"><button class="btn" id="look">Look at the board</button><button class="btn gold" id="again">Play again</button></div></div>`);
   const wrap = overlay(n);
   n.querySelector('#look').onclick = () => { wrap.remove(); $('#actions').classList.add('hidden'); };
+  n.querySelector('#again').addEventListener('click', () => board.orbit(false));
   n.querySelector('#again').onclick = () => { wrap.remove(); try { localStorage.removeItem(SAVE); } catch { /* ignore */ } showSetup(); };
 }
 
 // ---------------------------------------------------------------- boot
 function boot() {
   board = new Board3D($('#stage')); window.__board = board;
+  $('#bHelp').onclick = () => { sfx.click(); helpModal(); };
   $('#bView').onclick = () => { sfx.click(); board.goHome(900); };
   const snd = $('#bSound'); const paint = () => { snd.style.opacity = sfx.muted ? 0.45 : 1; }; paint();
   snd.onclick = () => { sfx.setMuted(!sfx.muted); sfx.unlock(); sfx.click(); paint(); };

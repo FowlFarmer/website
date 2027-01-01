@@ -137,22 +137,26 @@
   .tbl { width: 100%; border-collapse: collapse; margin-top: 12px; }
   .tbl td { padding: 7px 6px; border-bottom: 1px solid var(--edge); text-align: left; }
   .tbl td:last-child { text-align: right; color: var(--gold); font-weight: 700; }
+  .cost-row { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--edge); text-align: left; }
+  .cost-row b { flex: 0 0 132px; } .cost-row span { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; } .cost-row img { width: 26px; height: 26px; } .cost-row em { margin-left: auto; color: var(--gold); font-size: .85rem; font-style: normal; white-space: nowrap; }
   .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 30; overflow: hidden; }
   .confetti i { position: absolute; top: -20px; width: 10px; height: 16px; border-radius: 2px; animation: fall linear forwards; }
   @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
 
   @media (max-width: 860px) {
-    #players { width: auto; left: 8px; right: 8px; top: 8px; flex-direction: row; gap: 6px; overflow-x: auto; }
-    .pl { min-width: 128px; padding: 6px 8px 6px 12px; } .pl.on { transform: none; } .pl .st { display: none; } .pl .vp { font-size: 1.2rem; }
-    #banner { top: 66px; max-width: calc(100vw - 20px); font-size: .98rem; padding: 7px 16px; }
-    #tools { top: auto; bottom: auto; right: 8px; top: 120px; flex-direction: column; }
+    #players { width: auto; left: 8px; right: 8px; top: 8px; flex-direction: row; gap: 6px; }
+    .pl { flex: 1; min-width: 0; padding: 6px 8px 6px 13px; grid-template-columns: 1fr; gap: 0; } .pl.on { transform: none; } .pl .st { display: none; }
+    .pl .nm { font-size: .84rem; } .pl .vp { font-size: 1.15rem; text-align: left; } .pl .vp small { display: none; } .pl::before { top: 8px; bottom: 8px; }
+    #banner { top: 66px; left: 8px; transform: none; width: calc(100vw - 172px); max-width: none; min-width: 0; font-size: .86rem; padding: 6px 12px; line-height: 1.25; }
+    #tools { top: 66px; right: 8px; flex-direction: row; gap: 4px; } .ib { width: 34px; height: 34px; }
     #log { display: none; }
-    #toast { top: 108px; }
-    #actions { right: auto; left: 50%; top: auto; bottom: 122px; transform: translateX(-50%); flex-direction: row; width: auto; max-width: calc(100vw - 12px); flex-wrap: wrap; justify-content: center; padding: 6px; gap: 4px; }
-    .act { flex-direction: column; gap: 3px; min-width: 60px; padding: 7px 8px; font-size: .76rem; }
-    .act:hover:not(.off) { transform: translateY(-2px); } .act .cost { margin-left: 0; } .act.primary { padding: 9px 16px; }
+    #toast { top: 122px; }
+    #actions { right: auto; left: 6px; top: auto; bottom: 124px; transform: none; flex-direction: row; width: calc(100vw - 12px); flex-wrap: nowrap; justify-content: center; padding: 5px; gap: 3px; }
+    .act { flex: 1; min-width: 0; flex-direction: column; gap: 3px; padding: 6px 2px; font-size: .66rem; justify-content: center; text-align: center; }
+    .act svg { width: 22px; height: 22px; } .act:hover:not(.off) { transform: none; } .act .cost { margin-left: 0; } .act.primary { padding: 10px 6px; font-size: .95rem; flex: 2; }
     .card { width: 54px; height: 78px; } .card img { width: 32px; height: 32px; } .card .n { font-size: 1.1rem; }
     #devhand { display: none; }
+    #dock { bottom: 10px; }
   }
 </style>
 </head>
@@ -162,6 +166,7 @@
   <div id="players"></div>
   <div id="banner" class="glass"></div>
   <div id="tools">
+    <button class="ib glass" id="bHelp" title="Costs and rules"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 114 2c-.9.6-1.6 1-1.6 2.1M12 16.6v.1"/></svg></button>
     <button class="ib glass" id="bView" title="Reset view"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/></svg></button>
     <button class="ib glass" id="bSound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 9a4 4 0 010 6M19 6.5a8 8 0 010 11"/></svg></button>
     <button class="ib glass" id="bMenu" title="New game"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
