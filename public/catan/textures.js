@@ -139,13 +139,14 @@ export function portTexture(type) {
   const g = c.createRadialGradient(S / 2, S / 2, 10, S / 2, S / 2, S / 2);
   g.addColorStop(0, '#f8efd8'); g.addColorStop(1, '#e0cc9e'); c.fillStyle = g; c.fillRect(0, 0, S, S);
   c.strokeStyle = 'rgba(100,70,30,.5)'; c.lineWidth = 8; c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 14, 0, 7); c.stroke();
+  c.strokeStyle = 'rgba(100,70,30,.25)'; c.lineWidth = 2; c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 28, 0, 7); c.stroke();
+  c.fillStyle = '#2b2118'; c.textAlign = 'center'; c.textBaseline = 'middle';
   if (type === 'any') {
-    c.fillStyle = '#2b2118'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '700 96px "Iowan Old Style",Georgia,serif'; c.fillText('3 : 1', S / 2, S / 2 - 8);
-    c.font = 'italic 34px Georgia,serif'; c.fillText('any', S / 2, S / 2 + 66);
+    c.font = '700 104px "Iowan Old Style",Georgia,serif'; c.fillText('3:1', S / 2, S / 2 - 6);
+    c.font = 'italic 36px Georgia,serif'; c.fillText('any resource', S / 2, S / 2 + 68);
   } else {
-    c.save(); c.translate(0, -14); ICON[type](c, S); c.restore();
-    c.fillStyle = '#2b2118'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '700 64px "Iowan Old Style",Georgia,serif'; c.fillText('2 : 1', S / 2, S - 54);
+    c.save(); c.translate(S * 0.22, S * 0.06); c.scale(0.56, 0.56); ICON[type](c, S); c.restore();
+    c.font = '700 70px "Iowan Old Style",Georgia,serif'; c.fillText('2:1', S / 2, S * 0.76);
   }
   return tex(cv);
 }

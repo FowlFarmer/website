@@ -53,15 +53,20 @@ const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
 export function terrainDeco(kind, seed) {
   const r = rng(seed * 977 + 13); const mg = new Merger(); const y0 = TILE_H;
   if (kind === 'wood') {
-    scatter(r, 11, { gap: 0.24 }).forEach(({ x, z }) => {
+    scatter(r, 11, { gap: 0.25 }).forEach(({ x, z }) => {
       const s = 0.75 + r() * 0.5; const g = [0x3f8a44, 0x4a9a48, 0x357a3c, 0x58924a][Math.floor(r() * 4)];
-      mg.add(cyl(0.028 * s, 0.04 * s, 0.14 * s, 6), 0x5a3a20, M4(x, y0 + 0.07 * s, z));
-      [[0.2, 0.24, 0.12], [0.16, 0.22, 0.27], [0.11, 0.2, 0.4]].forEach(([rad, h, yy], i) => mg.add(cone(rad * s, h * s, 7), tint(g, r, 0.18 + i * 0.02), M4(x, y0 + yy * s + 0.09 * s, z, 1, 1, 1, r() * 3)));
+      mg.add(cyl(0.22 * s, 0.22 * s, 0.004, 14), 0x1f4d26, M4(x, y0 + 0.002, z)); // grounding shadow
+      mg.add(cyl(0.026 * s, 0.04 * s, 0.17 * s, 6), 0x5a3a20, M4(x, y0 + 0.085 * s, z));
+      [[0.21, 0.2, 0.13, 0.82], [0.17, 0.19, 0.26, 0.94], [0.13, 0.18, 0.38, 1.04], [0.085, 0.17, 0.49, 1.16]].forEach(([rad, h, yy, lum], i) => {
+        const col = tint(g, r, 0.1); col.multiplyScalar(lum);
+        mg.add(cone(rad * s, h * s, 8), col, M4(x + (r() - 0.5) * 0.015, y0 + yy * s + 0.08 * s, z + (r() - 0.5) * 0.015, 1, 1, 1, r() * 3, (r() - 0.5) * 0.07, (r() - 0.5) * 0.07));
+      });
     });
   } else if (kind === 'sheep') {
     scatter(r, 5, { gap: 0.3, inner: 0.42, outer: 0.7 }).forEach(({ x, z }, i) => {
       const ry = r() * 6.28;
       if (i < 3) { // sheep
+        mg.add(cyl(0.16, 0.16, 0.004, 12), 0x4a8a30, M4(x, y0 + 0.002, z, 1.2, 1, 0.8, ry));
         const M = (px, py, pz, sx = 1, sy = 1, sz = 1) => { const mm = M4(0, 0, 0, 1, 1, 1, ry).multiply(M4(px, py, pz, sx, sy, sz)); mm.premultiply(M4(x, y0, z)); return mm; };
         mg.add(sph(0.085, 9, 7), 0xf3efe3, M(0, 0.12, 0, 1.35, 1, 1));
         mg.add(sph(0.06, 8, 6), 0xf8f5ea, M(0.07, 0.15, 0.02)); mg.add(sph(0.055, 8, 6), 0xf8f5ea, M(-0.07, 0.15, -0.02));
@@ -73,20 +78,21 @@ export function terrainDeco(kind, seed) {
     });
     for (let i = 0; i < 3; i++) { const p = scatter(r, 1, { inner: 0.5, outer: 0.72 })[0]; if (p) mg.add(sph(0.2, 8, 5), tint(0x7dbf45, r, 0.1), M4(p.x, y0 - 0.02, p.z, 1, 0.22, 1)); }
   } else if (kind === 'wheat') {
-    const rows = 5; const stalks = [];
-    for (let row = 0; row < rows; row++) {
-      const z = -0.56 + row * 0.27 + (r() - 0.5) * 0.03;
-      for (let i = 0; i < 17; i++) {
-        const x = -0.72 + i * 0.09 + (r() - 0.5) * 0.02;
-        if (Math.abs(x) > 0.8 - Math.abs(z) * 0.577 * 1.0 || Math.hypot(x, z) < 0.36) continue;
+    const stalks = [];
+    for (let row = 0; row < 7; row++) {
+      const z = -0.62 + row * 0.205 + (r() - 0.5) * 0.02;
+      for (let i = 0; i < 26; i++) {
+        const x = -0.75 + i * 0.06 + (r() - 0.5) * 0.02 + (row % 2) * 0.03;
+        if (Math.abs(x) > 0.8 - Math.abs(z) * 0.577 || Math.hypot(x, z) < 0.36) continue;
         stalks.push({ x, z });
       }
     }
     stalks.forEach(({ x, z }) => {
-      const s = 0.85 + r() * 0.35; const lean = (r() - 0.5) * 0.3;
-      const c = tint(0xd9ad38, r, 0.22);
-      mg.add(cyl(0.008, 0.01, 0.17 * s, 4), 0xb8932c, M4(x, y0 + 0.085 * s, z, 1, 1, 1, 0, lean, lean * 0.6));
-      mg.add(sph(0.026, 5, 4), c, M4(x + lean * 0.09, y0 + 0.19 * s, z, 0.9, 2.6, 0.9, 0, lean, lean * 0.6));
+      const s = 0.8 + r() * 0.5; const lean = (r() - 0.5) * 0.14;
+      const c = tint(0xd9ad38, r, 0.2); const c2 = new THREE.Color(c).multiplyScalar(1.15);
+      mg.add(cyl(0.006, 0.009, 0.17 * s, 4), 0xb38f2a, M4(x, y0 + 0.085 * s, z, 1, 1, 1, 0, lean, lean * 0.5));
+      mg.add(sph(0.02, 5, 4), c, M4(x + lean * 0.09, y0 + 0.185 * s, z, 0.9, 3.0, 0.9, 0, lean, lean * 0.5));
+      mg.add(sph(0.014, 4, 3), c2, M4(x + lean * 0.12, y0 + 0.245 * s, z, 0.8, 1.8, 0.8, 0, lean, lean * 0.5));
     });
     [[0.62, 0.42, 0.4], [-0.6, -0.45, 1.1]].forEach(([x, z, a]) => { if (Math.hypot(x, z) < 0.85) mg.add(cyl(0.065, 0.065, 0.13, 10), 0xc99a2c, M4(x * 0.85, y0 + 0.07, z * 0.85, 1, 1, 1, a, 0, Math.PI / 2)); });
   } else if (kind === 'brick') {
@@ -140,31 +146,50 @@ export function plasticMat(color) {
   return plastic.get(color);
 }
 
-const gable = (w, h, d) => { // triangular prism along x, apex up
+const gable = (w, h, d, bevel = 0.012) => { // triangular prism along x, apex up
   const s = new THREE.Shape(); s.moveTo(-d / 2, 0); s.lineTo(d / 2, 0); s.lineTo(0, h); s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 1 });
+  const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 });
   g.translate(0, 0, -w / 2); g.rotateY(Math.PI / 2); return g;
 };
 
+// A piece is walls in the player's colour under a darker roof of the same hue, with dark door and window
+// insets, so its silhouette and its parts read at a glance. One merged mesh per material.
+const shade = (color, k) => new THREE.Color(color).multiplyScalar(k).getHex();
+const insetMat = new THREE.MeshStandardMaterial({ color: 0x2b1d16, roughness: 0.6 });
+insetMat.userData.keep = true;
+function pieceFrom(color, build) {
+  const walls = new Merger(), roof = new Merger(), inset = new Merger();
+  build({ walls, roof, inset });
+  const mk = (mg, mat) => { const geo = mergeGeometries(mg.parts, false); geo.deleteAttribute('color'); const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; return m; };
+  const inner = new THREE.Group();
+  inner.add(mk(walls, plasticMat(color)), mk(roof, plasticMat(shade(color, 0.72))));
+  if (inset.parts.length) inner.add(mk(inset, insetMat));
+  inner.scale.setScalar(1.32);
+  const g = new THREE.Group(); g.add(inner); return g;
+}
+const win = (mg, x, y, z, w = 0.05, h = 0.06, rot = 0) => mg.add(new THREE.BoxGeometry(w, h, 0.02), 0, M4(x, y, z, 1, 1, 1, rot));
+
 export function makeSettlement(color) {
-  const mg = new Merger(); const c = color;
-  mg.add(new RoundedBoxGeometry(0.36, 0.22, 0.26, 2, 0.025), c, M4(0, 0.11, 0));
-  mg.add(gable(0.41, 0.19, 0.3), c, M4(0, 0.22, 0));
-  const geo = mergeGeometries(mg.parts.map((p) => { const q = p; return q; }), false);
-  const m = new THREE.Mesh(geo, plasticMat(color)); m.castShadow = m.receiveShadow = true; m.scale.setScalar(1.32);
-  geo.deleteAttribute('color');
-  const g = new THREE.Group(); g.add(m); return g;
+  return pieceFrom(color, ({ walls, roof, inset }) => {
+    walls.add(new RoundedBoxGeometry(0.34, 0.2, 0.25, 3, 0.02), color, M4(0, 0.1, 0));
+    roof.add(gable(0.4, 0.17, 0.33, 0.014), color, M4(0, 0.2, 0));
+    roof.add(new RoundedBoxGeometry(0.06, 0.12, 0.06, 2, 0.01), color, M4(0.1, 0.3, 0.05)); // chimney
+    inset.add(new THREE.BoxGeometry(0.07, 0.12, 0.02), 0, M4(-0.06, 0.06, 0.125));              // door
+    win(inset, 0.09, 0.12, 0.125); win(inset, -0.172, 0.12, 0, 0.05, 0.06, Math.PI / 2); win(inset, 0.172, 0.12, 0, 0.05, 0.06, Math.PI / 2);
+  });
 }
 
 export function makeCity(color) {
-  const mg = new Merger();
-  mg.add(new RoundedBoxGeometry(0.52, 0.24, 0.3, 2, 0.025), color, M4(-0.04, 0.12, 0));
-  mg.add(gable(0.56, 0.17, 0.34), color, M4(-0.04, 0.24, 0));
-  mg.add(new RoundedBoxGeometry(0.26, 0.4, 0.28, 2, 0.025), color, M4(0.2, 0.2, 0));
-  mg.add(gable(0.3, 0.16, 0.32), color, M4(0.2, 0.4, 0, 1, 1, 1, 0));
-  const geo = mergeGeometries(mg.parts, false); geo.deleteAttribute('color');
-  const m = new THREE.Mesh(geo, plasticMat(color)); m.castShadow = m.receiveShadow = true; m.scale.setScalar(1.3);
-  const g = new THREE.Group(); g.add(m); return g;
+  return pieceFrom(color, ({ walls, roof, inset }) => {
+    walls.add(new RoundedBoxGeometry(0.5, 0.22, 0.3, 3, 0.02), color, M4(-0.06, 0.11, 0));
+    roof.add(gable(0.56, 0.16, 0.38, 0.014), color, M4(-0.06, 0.22, 0));
+    walls.add(new RoundedBoxGeometry(0.26, 0.44, 0.26, 3, 0.02), color, M4(0.2, 0.22, 0));  // tower
+    roof.add(new THREE.ConeGeometry(0.22, 0.2, 4), color, M4(0.2, 0.54, 0, 1, 1, 1, Math.PI / 4)); // pyramid cap
+    roof.add(new RoundedBoxGeometry(0.06, 0.1, 0.06, 2, 0.01), color, M4(-0.22, 0.34, -0.06));
+    inset.add(new THREE.BoxGeometry(0.07, 0.12, 0.02), 0, M4(-0.14, 0.06, 0.155));
+    win(inset, 0.0, 0.13, 0.155); win(inset, -0.27, 0.13, 0.155);
+    win(inset, 0.2, 0.33, 0.135, 0.06, 0.08); win(inset, 0.2, 0.2, 0.135, 0.05, 0.06); win(inset, 0.335, 0.3, 0, 0.06, 0.08, Math.PI / 2);
+  });
 }
 
 export function makeRoad(color, len = 0.66) {
@@ -212,18 +237,34 @@ export function makeHarbour(tex, color, tangent = 0) {
   const card = new THREE.MeshStandardMaterial({ color: 0xcdb98a, roughness: 0.7 });
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, 0.06, 44), [card, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 }), card]);
   disc.castShadow = disc.receiveShadow = true; disc.position.y = 0.03; disc.rotation.y = Math.PI / 2; g.add(disc);
-  // boat: pointed hull, mast, triangular sail in the harbour's colour
+
+  // boat: a lofted hull (pointed bow and stern, sheer line rising at both ends), deck, mast, billowed sail, pennant
   const boat = new THREE.Group();
-  const hs = new THREE.Shape(); hs.moveTo(0.34, 0); hs.quadraticCurveTo(0.2, 0.13, -0.05, 0.13); hs.lineTo(-0.27, 0.1); hs.lineTo(-0.3, 0); hs.lineTo(-0.27, -0.1); hs.lineTo(-0.05, -0.13); hs.quadraticCurveTo(0.2, -0.13, 0.34, 0);
-  const hg = new THREE.ExtrudeGeometry(hs, { depth: 0.09, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2 }); hg.rotateX(-Math.PI / 2);
-  const hull = new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ color: 0x6b3f20, roughness: 0.6 })); hull.castShadow = hull.receiveShadow = true; boat.add(hull);
-  const deck = new THREE.Mesh(new THREE.ShapeGeometry(hs).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xb98a55, roughness: 0.8 })); deck.position.y = 0.107; boat.add(deck);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.52, 6), new THREE.MeshStandardMaterial({ color: 0x4d2f18, roughness: 0.7 })); mast.position.set(0.0, 0.36, 0); mast.castShadow = true; boat.add(mast);
-  const ss = new THREE.Shape(); ss.moveTo(0.02, 0); ss.lineTo(0.02, 0.44); ss.lineTo(0.27, 0.06); ss.closePath();
-  const sail = new THREE.Mesh(new THREE.ShapeGeometry(ss), new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide })); sail.position.set(0, 0.16, 0.0); sail.castShadow = true; boat.add(sail);
-  const ss2 = new THREE.Shape(); ss2.moveTo(-0.02, 0.04); ss2.lineTo(-0.02, 0.36); ss2.lineTo(-0.2, 0.06); ss2.closePath();
-  const sail2 = new THREE.Mesh(new THREE.ShapeGeometry(ss2), new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide })); sail2.position.set(0, 0.16, 0); sail2.castShadow = true; boat.add(sail2);
-  boat.position.set(Math.cos(tangent) * 0.74, 0.0, -Math.sin(tangent) * 0.74); boat.rotation.y = tangent;
+  const L = 0.74, secs = 14, ring = 10;
+  const pos = [], idx = [];
+  for (let i = 0; i <= secs; i++) {
+    const t = i / secs, x = (t - 0.5) * L;
+    const beam = 0.15 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, 0.04 + t * 0.92))), 0.7);
+    const sheer = 0.09 + 0.09 * Math.pow(Math.abs(t - 0.45) * 2, 2.2) * (t > 0.45 ? 1.15 : 0.8); // top edge height
+    for (let j = 0; j <= ring; j++) {
+      const a = (j / ring) * Math.PI; // 0..pi: port rim -> keel -> starboard rim
+      const y = sheer - Math.sin(a) * (0.1 + 0.03 * (1 - Math.abs(t - 0.5) * 2));
+      pos.push(x, Math.max(0.0, y), -Math.cos(a) * beam);
+    }
+  }
+  for (let i = 0; i < secs; i++) for (let j = 0; j < ring; j++) { const a = i * (ring + 1) + j, b = a + ring + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); hg.setIndex(idx); hg.computeVertexNormals();
+  const hull = new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ color: 0x7a4722, roughness: 0.55, side: THREE.DoubleSide })); hull.castShadow = hull.receiveShadow = true; boat.add(hull);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.012, 6, 24), new THREE.MeshStandardMaterial({ color: 0x4a2a14, roughness: 0.6 })); rim.scale.set(3.2, 1, 0.92); rim.rotation.x = Math.PI / 2; rim.position.y = 0.105; boat.add(rim);
+  const deck = new THREE.Mesh(new THREE.CircleGeometry(0.1, 20), new THREE.MeshStandardMaterial({ color: 0xc89a62, roughness: 0.8 })); deck.scale.set(3.1, 0.9, 1); deck.rotation.x = -Math.PI / 2; deck.position.y = 0.098; boat.add(deck);
+  const wood = new THREE.MeshStandardMaterial({ color: 0x4d2f18, roughness: 0.7 });
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.013, 0.62, 6), wood); mast.position.set(0.0, 0.4, 0); mast.castShadow = true; boat.add(mast);
+  const sailGeo = new THREE.PlaneGeometry(0.36, 0.46, 8, 8); const sp = sailGeo.attributes.position;
+  for (let k = 0; k < sp.count; k++) { const u = (sp.getX(k) + 0.18) / 0.36, v = (sp.getY(k) + 0.23) / 0.46; sp.setZ(k, Math.sin(u * Math.PI) * 0.07 * (1 - v * 0.5)); sp.setX(k, sp.getX(k) * (1 - v * 0.62)); }
+  sailGeo.computeVertexNormals();
+  const sail = new THREE.Mesh(sailGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide })); sail.position.set(0.19, 0.4, 0); sail.rotation.y = 0; sail.castShadow = true; boat.add(sail);
+  const flag = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 3), new THREE.MeshStandardMaterial({ color: 0xc92f27, roughness: 0.7 })); flag.rotation.z = Math.PI / 2; flag.position.set(-0.07, 0.7, 0); boat.add(flag);
+  boat.position.set(Math.cos(tangent) * 0.8, 0.0, -Math.sin(tangent) * 0.8); boat.rotation.y = tangent;
   g.add(boat);
   return g;
 }

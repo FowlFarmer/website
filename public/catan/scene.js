@@ -122,13 +122,14 @@ export class Board3D {
       g.position.set(D.x, 0.06, D.z);
       this.world.add(g);
       // piers from both vertices
-      const wood = new THREE.MeshStandardMaterial({ color: 0x9a6a3a, roughness: 0.8 });
+      const wood = new THREE.MeshStandardMaterial({ color: 0x8f6238, roughness: 0.8 }); const postMat = new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: 0.85 }); const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc9b58a, roughness: 0.95 });
       [e.a, e.b].forEach((vi) => {
         const V = VERTS[vi]; const dx = D.x - V.x, dz = D.z - V.z; const len = Math.hypot(dx, dz) - 0.3;
         const pier = new THREE.Mesh(new THREE.BoxGeometry(len, 0.03, 0.07), wood); pier.castShadow = pier.receiveShadow = true;
         pier.position.set(V.x + (dx / Math.hypot(dx, dz)) * (len / 2), TILE_H * 0.55, V.z + (dz / Math.hypot(dx, dz)) * (len / 2)); pier.rotation.y = -Math.atan2(dz, dx);
         this.world.add(pier);
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.16, 8), wood); post.position.set(V.x, TILE_H + 0.02, V.z); post.castShadow = true; this.world.add(post);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 0.2, 10), postMat); post.position.set(V.x, TILE_H + 0.03, V.z); post.castShadow = true; this.world.add(post);
+        const band = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.009, 6, 14), ropeMat); band.rotation.x = Math.PI / 2; band.position.set(V.x, TILE_H + 0.09, V.z); this.world.add(band);
       });
     });
     // robber
