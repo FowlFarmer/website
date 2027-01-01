@@ -2,21 +2,28 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { VERTS, EDGES, HEX_COORDS, hexCenter, RES } from './rules.js';
+import { VERTS, EDGES, HEX_COORDS, hexCenter, RES } from './rules.mjs';
 import * as T from './textures.js';
 import * as M from './models.js';
+import * as A from './assets/terrain.js';
+import * as Pc from './assets/pieces.js';
+import * as Set3 from './assets/setting.js';
+import { drawResourceCard, drawCardBack, drawAwardCard } from './assets/cards.js';
 
-const { TILE_H } = M;
+const { TILE_H } = M; const SEA = 0.11;
 const ease = { out: (t) => 1 - (1 - t) ** 3, inOut: (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2), bounce: (t) => { const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; }, back: (t) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2 };
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const hash = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+
+const grown = (g, k) => { g.children.forEach((c) => c.scale.multiplyScalar(k)); return g; }; // scales inside the group, whose own scale is animated
+const home = (t, color) => (t === 'c' ? grown(Pc.makeCity(color), 1.1) : grown(Pc.makeSettlement(color), 1.22));
 
 export class Board3D {
   constructor(container) {
     this.el = container;
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }));
     r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-    r.shadowMap.enabled = !window.__lite; r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.enabled = !window.__lite || !!window.__shadows; r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
     r.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(r.domElement);
@@ -46,10 +53,7 @@ export class Board3D {
 
   // ------------------------------------------------------------ static set dressing
   buildTable() {
-    const { map, bump } = T.tableTextures();
-    map.repeat.set(3, 3); bump.repeat.set(3, 3);
-    const t = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 1.4, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 }));
-    t.rotation.x = -Math.PI / 2; t.receiveShadow = true; this.scene.add(t); this.table = t;
+    this.table = Set3.makeTable(); this.scene.add(this.table);
   }
 
   buildDust() {
@@ -77,7 +81,7 @@ export class Board3D {
   clearWorld() {
     const dispose = (o) => {
       if (o.geometry) o.geometry.dispose();
-      [].concat(o.material || []).forEach((m) => { if (m.userData && m.userData.keep) return; ['map', 'bumpMap'].forEach((k) => m[k] && m[k].dispose()); m.dispose(); });
+      [].concat(o.material || []).forEach((m) => { if (m.userData && m.userData.keep) return; ['map', 'bumpMap', 'roughnessMap'].forEach((k) => m[k] && m[k].dispose()); m.dispose(); });
     };
     while (this.world.children.length) { const c = this.world.children[0]; c.traverse(dispose); this.world.remove(c); }
   }
@@ -86,116 +90,68 @@ export class Board3D {
     this.state = state;
     this.clearWorld();
     this.pieces.clear(); this.tokens = []; this.hexGroups = [];
-    // sea frame
-    const RF = 6.0; const sh = new THREE.Shape();
-    for (let k = 0; k < 6; k++) { const a = (60 * k * Math.PI) / 180; const x = Math.cos(a) * RF, y = Math.sin(a) * RF; k ? sh.lineTo(x, y) : sh.moveTo(x, y); }
-    const fg = new THREE.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.16, bevelSegments: 4, curveSegments: 1 });
-    fg.rotateX(Math.PI / 2); fg.translate(0, 0.06, 0);
-    const sea = T.seaTexture(); sea.repeat.set(0.16, 0.16);
-    const frame = new THREE.Mesh(fg, [new THREE.MeshPhysicalMaterial({ map: sea, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.35, color: 0xd7ecf5 }), new THREE.MeshStandardMaterial({ color: 0x8b5a33, roughness: 0.7 })]);
-    frame.receiveShadow = true; frame.castShadow = true; this.world.add(frame);
+    this.world.add(Set3.makeSeaFrame());
 
-    // shallow water: a pale halo around every land hex, so the coast reads like printed shoreline
-    const shallow = new THREE.MeshBasicMaterial({ color: 0xa6ecff, transparent: true, opacity: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
-    const shoal = new THREE.ShapeGeometry(M.hexShape(1.2)).rotateX(Math.PI / 2);
-    const shoal2 = new THREE.ShapeGeometry(M.hexShape(1.09)).rotateX(Math.PI / 2);
-    HEX_COORDS.forEach((hx) => { const c = hexCenter(hx); [shoal, shoal2].forEach((g, k) => { const m = new THREE.Mesh(g, shallow); m.position.set(c.x, 0.113 + k * 0.001, c.z); m.renderOrder = 0; this.world.add(m); }); });
-
-    const tg = M.tileGeometry(); const card = T.cardboardTexture();
-    const tops = {};
+    const tg = M.tileGeometry(); const side = new THREE.MeshStandardMaterial({ map: T.cardboardTexture(), roughness: 0.85 });
     state.hexes.forEach((h, i) => {
       const c = hexCenter(HEX_COORDS[i]); const g = new THREE.Group(); g.position.set(c.x, 0, c.z);
       const kind = h.res;
-      if (!tops[kind]) { const tx = T.terrainTexture(kind, 3 + RES.indexOf(kind) + 1); tx.repeat.set(0.5, 0.5); tx.offset.set(0.5, 0.5); tops[kind] = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.78 }); tops[kind].userData.side = new THREE.MeshStandardMaterial({ map: card, roughness: 0.85 }); }
-      const tile = new THREE.Mesh(tg, [tops[kind], tops[kind].userData.side]); tile.castShadow = tile.receiveShadow = true; g.add(tile);
-      g.add(M.terrainDeco(kind, i + 1));
-      if (h.num) { const tk = M.makeToken(T.tokenTexture(h.num)); tk.position.set(0, TILE_H, 0); tk.userData = { hex: i, num: h.num }; g.add(tk); this.tokens.push(tk); }
+      // the paint carries the contact shadows of this tile's own scenery, so both take the same seed
+      const tx = A.terrainTexture(kind, i + 1); tx.repeat.set(0.5, 0.5); tx.offset.set(0.5, 0.5);
+      const tile = new THREE.Mesh(tg, [new THREE.MeshStandardMaterial({ map: tx, roughness: 0.8 }), side]); tile.castShadow = tile.receiveShadow = true; g.add(tile);
+      g.add(A.terrainDeco(kind, i + 1));
+      if (h.num) { const tk = Pc.makeToken(h.num); tk.position.set(0, TILE_H, 0); tk.userData = { hex: i, num: h.num }; g.add(tk); this.tokens.push(tk); }
       g.userData.hex = i; this.world.add(g); this.hexGroups[i] = g;
     });
     // harbours
     state.ports.forEach((p, idx) => {
       const e = EDGES[p.edge]; const hc = hexCenter(HEX_COORDS[e.hexes[0]]);
       const out = v3(e.x - hc.x, 0, e.z - hc.z).normalize();
-      const color = p.type === 'any' ? 0xf0e8d2 : { wood: 0x3b7a3a, brick: 0xb4492d, sheep: 0xf4f1ea, wheat: 0xd9a421, ore: 0x6a7482 }[p.type];
-      const tang = Math.atan2(out.x, out.z) - Math.PI / 2; const g = M.makeHarbour(T.portTexture(p.type), color, Math.atan2(-out.z, out.x) + Math.PI / 2);
-      const D = v3(e.x, 0, e.z).addScaledVector(out, 1.02);
-      g.position.set(D.x, 0.06, D.z);
-      this.world.add(g);
-      // piers from both vertices
-      const wood = new THREE.MeshStandardMaterial({ color: 0x9a6a3a, roughness: 0.8 });
-      [e.a, e.b].forEach((vi) => {
-        const V = VERTS[vi]; const dx = D.x - V.x, dz = D.z - V.z; const len = Math.hypot(dx, dz) - 0.3;
-        const pier = new THREE.Mesh(new THREE.BoxGeometry(len, 0.03, 0.07), wood); pier.castShadow = pier.receiveShadow = true;
-        pier.position.set(V.x + (dx / Math.hypot(dx, dz)) * (len / 2), TILE_H * 0.55, V.z + (dz / Math.hypot(dx, dz)) * (len / 2)); pier.rotation.y = -Math.atan2(dz, dx);
-        this.world.add(pier);
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.16, 8), wood); post.position.set(V.x, TILE_H + 0.02, V.z); post.castShadow = true; this.world.add(post);
+      const g = Set3.makeHarbour(p.type, Math.atan2(-out.z, out.x) + Math.PI / 2);
+      const D = v3(e.x, 0, e.z).addScaledVector(out, 0.95); g.position.set(D.x, SEA, D.z); this.world.add(g);
+      [e.a, e.b].forEach((vi) => { // a jetty from each of the harbour's two corners to its marker
+        const V = VERTS[vi]; const dx = D.x - V.x, dz = D.z - V.z; const full = Math.hypot(dx, dz); const from = 0.06;
+        const pier = Set3.makePier(full - 0.36 - from); pier.position.set(V.x + (dx / full) * from, SEA, V.z + (dz / full) * from); pier.rotation.y = -Math.atan2(dz, dx); this.world.add(pier);
       });
     });
     // robber
-    this.robberMesh = M.makeRobber(); this.world.add(this.robberMesh); this.placeRobber(state.robber, false);
+    this.robberMesh = Pc.makeRobber(); this.world.add(this.robberMesh); this.placeRobber(state.robber, false);
     this.buildProps(state);
     this.syncPieces(state, false);
   }
 
   // ------------------------------------------------------------ table props: the bank, the deck, the award cards
   buildProps(state) {
-    const stripe = (() => { const cv = document.createElement('canvas'); cv.width = 8; cv.height = 32; const c = cv.getContext('2d'); c.fillStyle = '#f1e8d2'; c.fillRect(0, 0, 8, 32); c.fillStyle = 'rgba(70,50,25,.85)'; c.fillRect(0, 27, 8, 5); const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; return t; })();
-    const mkPile = (faceTex, x, z, rot) => {
-      const side = stripe.clone(); side.needsUpdate = true;
-      const sm = new THREE.MeshStandardMaterial({ map: side, roughness: 0.7 });
-      const top = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.5 });
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1, 0.88), [sm, sm, top, sm, sm, sm]);
-      m.castShadow = m.receiveShadow = true; m.position.set(x, 0, z); m.rotation.y = rot; this.world.add(m); return { m, side, shown: 0 };
-    };
+    const face = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+    const pile = (cv, max, x, z, rot) => { const p = Set3.makeDeckPile(face(cv), max); p.object.position.set(x, 0, z); p.object.rotation.y = rot; this.world.add(p.object); return { set: p.setCount, shown: 0 }; };
     this.props = { piles: {}, awards: {} };
-    RES.forEach((r, i) => { this.props.piles[r] = mkPile(this.pileFace(r), -7.5, -1.3 + i * 1.12, (Math.random() - 0.5) * 0.12); });
-    const dv = document.createElement('canvas'); dv.width = 160; dv.height = 224; const dc = dv.getContext('2d');
-    dc.fillStyle = '#f7efdb'; dc.beginPath(); dc.roundRect(4, 4, 152, 216, 18); dc.fill(); const g = dc.createLinearGradient(0, 0, 160, 224); g.addColorStop(0, '#5a418a'); g.addColorStop(1, '#241640');
-    dc.fillStyle = g; dc.beginPath(); dc.roundRect(14, 14, 132, 196, 12); dc.fill(); dc.fillStyle = '#f2c86a'; dc.font = '96px serif'; dc.textAlign = 'center'; dc.textBaseline = 'middle'; dc.fillText('✦', 80, 112);
-    const dt = new THREE.CanvasTexture(dv); dt.colorSpace = THREE.SRGBColorSpace;
-    this.props.deck = mkPile(dt, -7.5, 4.6, 0.06);
-    // award cards
-    const award = (title, sub, x, z) => {
-      const cv = document.createElement('canvas'); cv.width = 256; cv.height = 360; const c = cv.getContext('2d');
-      c.fillStyle = '#f3e7c8'; c.beginPath(); c.roundRect(4, 4, 248, 352, 22); c.fill(); c.strokeStyle = 'rgba(90,60,20,.6)'; c.lineWidth = 6; c.beginPath(); c.roundRect(18, 18, 220, 324, 14); c.stroke();
-      c.fillStyle = '#3a2410'; c.textAlign = 'center'; c.font = '700 34px Georgia,serif'; c.fillText(title[0], 128, 120); c.fillText(title[1], 128, 162);
-      c.font = 'italic 24px Georgia,serif'; c.fillText(sub, 128, 240); c.font = '700 56px Georgia,serif'; c.fillText('2 VP', 128, 308);
-      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-      const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 1.14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x555555, transparent: true, opacity: 0.0, depthWrite: false }));
-      const card = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.025, 0.98), [0, 1, 2, 3, 4, 5].map((i) => (i === 2 ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }) : new THREE.MeshStandardMaterial({ color: 0xe8dcc0 }))));
-      card.castShadow = card.receiveShadow = true; const grp = new THREE.Group(); grp.position.set(x, 0.02, z); glow.position.y = 0.004; grp.add(glow, card); card.position.y = 0.0125;
-      grp.rotation.y = (Math.random() - 0.5) * 0.15; this.world.add(grp); return { grp, card, glow, owner: null };
+    // the bank: a row along the back of the table, in the same order as the hand
+    RES.forEach((r, i) => { this.props.piles[r] = pile(drawResourceCard(r, 240), 19, -3.1 + i * 1.02, -6.45, (hash(i + 3) - 0.5) * 0.1); });
+    this.props.deck = pile(drawCardBack('dev', 240), 25, 2.45, -6.45, -0.05);
+    const award = (kind, x, z) => {
+      const cream = new THREE.MeshStandardMaterial({ color: 0xe4d7ba, roughness: 0.8 }); const top = new THREE.MeshStandardMaterial({ map: face(drawAwardCard(kind, 300)), roughness: 0.6, transparent: true });
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 1.34).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, opacity: 0, roughness: 0.6 }));
+      const card = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.02, 1.2), [cream, cream, top, cream, cream, cream]); card.castShadow = card.receiveShadow = true; card.position.y = 0.02;
+      const grp = new THREE.Group(); grp.position.set(x, 0.004, z); grp.rotation.y = (hash(x) - 0.5) * 0.12; grp.add(glow, card); this.world.add(grp); return { card, glow, owner: null };
     };
-    this.props.awards.longest = award(['Longest', 'Road'], 'five roads or more', 7.6, -4.6);
-    this.props.awards.army = award(['Largest', 'Army'], 'three knights or more', 7.6, -3.1);
+    this.props.awards.longest = award('longest', 5.6, -5.3); this.props.awards.army = award('army', 6.75, -4.6);
     this.updateProps(state, false);
-  }
-
-  pileFace(res) {
-    const cv = document.createElement('canvas'); cv.width = 160; cv.height = 224; const c = cv.getContext('2d');
-    const bg = { wood: '#3b7a3a', brick: '#b4492d', sheep: '#8cc657', wheat: '#e0b23a', ore: '#7d8696' }[res];
-    c.fillStyle = '#f7efdb'; c.beginPath(); c.roundRect(4, 4, 152, 216, 18); c.fill(); c.fillStyle = bg; c.beginPath(); c.roundRect(14, 14, 132, 196, 12); c.fill();
-    const g = c.createRadialGradient(80, 100, 6, 80, 112, 70); g.addColorStop(0, '#fffaf0'); g.addColorStop(1, '#eadfc4'); c.fillStyle = g; c.beginPath(); c.arc(80, 112, 58, 0, 7); c.fill();
-    c.save(); c.translate(80 - 64, 112 - 64); c.scale(0.5, 0.5); T.ICON[res](c, 256); c.restore();
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
   }
 
   updateProps(state, animate = true) {
     if (!this.props) return;
-    const setPile = (pile, count, max) => {
-      const target = Math.max(0.0001, count) * 0.0145;
-      if (!animate) { pile.shown = target; pile.m.scale.y = target; pile.m.position.y = target / 2; pile.side.repeat.set(1, Math.max(1, count)); pile.m.visible = count > 0; return; }
-      const from = pile.shown; pile.shown = target; pile.m.visible = true;
-      this.anim(500, (t) => { const h = from + (target - from) * ease.out(t); pile.m.scale.y = Math.max(h, 0.0001); pile.m.position.y = Math.max(h, 0.0001) / 2; pile.side.repeat.set(1, Math.max(1, Math.round(h / 0.0145))); if (t >= 1 && count <= 0) pile.m.visible = false; });
+    const setPile = (p, count) => {
+      const from = p.shown; if (from === count && animate) return; p.shown = count;
+      if (!animate) { p.set(count); return; }
+      this.anim(450, (t) => p.set(t >= 1 ? p.shown : from + (count - from) * ease.out(t)));
     };
-    RES.forEach((r) => setPile(this.props.piles[r], state.bank[r], 19));
-    setPile(this.props.deck, state.deck.length, 25);
+    RES.forEach((r) => setPile(this.props.piles[r], state.bank[r])); setPile(this.props.deck, state.deck.length);
+    // an award card flips over and takes a border in its holder's colour
     [['longest', state.longest.p], ['army', state.army.p]].forEach(([k, owner]) => {
       const a = this.props.awards[k]; if (a.owner === owner) return; a.owner = owner;
-      const col = owner == null ? 0x555555 : state.players[owner].color; a.glow.material.color.setHex(col);
-      const to = owner == null ? 0 : 0.85; const from = a.glow.material.opacity;
+      if (owner != null) a.glow.material.color.setHex(state.players[owner].color); const to = owner == null ? 0 : 1, from = a.glow.material.opacity;
       if (!animate) { a.glow.material.opacity = to; return; }
-      this.anim(1100, (t) => { const k2 = Math.sin(t * Math.PI); a.card.position.y = 0.0125 + k2 * 0.9; a.card.rotation.y = ease.inOut(t) * Math.PI * 2; a.glow.material.opacity = from + (to - from) * ease.out(t); });
+      this.anim(1000, (t) => { a.card.position.y = 0.02 + Math.sin(t * Math.PI) * 0.9; a.card.rotation.z = ease.inOut(t) * Math.PI * 2; a.glow.material.opacity = from + (to - from) * t; });
     });
   }
 
@@ -245,13 +201,13 @@ export class Board3D {
   }
 
   addRoad(id, color, animate) {
-    const e = EDGES[id]; const obj = M.makeRoad(color, 0.6);
+    const e = EDGES[id]; const obj = Pc.makeRoad(color, 0.6);
     obj.position.set(e.x, TILE_H, e.z); obj.rotation.y = -e.ang;
     this.world.add(obj); this.pieces.set(`e${id}`, { obj, t: 'r', extra: [this.contact(e.x, e.z, 0.95, 0.5, -e.ang, 0.55)] }); this.dropIn(obj, animate, 1.2);
   }
 
   addBuilding(id, t, color, animate, upgrade) {
-    const v = VERTS[id]; const obj = t === 'c' ? M.makeCity(color) : M.makeSettlement(color);
+    const v = VERTS[id]; const obj = home(t, color);
     obj.position.set(v.x, TILE_H, v.z);
     // face the nearest land centre so houses line up naturally
     const ang = v.hexes.length ? Math.atan2(-(hexCenter(HEX_COORDS[v.hexes[0]]).z - v.z), hexCenter(HEX_COORDS[v.hexes[0]]).x - v.x) : 0;
@@ -308,7 +264,7 @@ export class Board3D {
     });
     let ghost = null;
     if (spec.ghost) {
-      ghost = spec.ghost === 's' ? M.makeSettlement(spec.color) : spec.ghost === 'c' ? M.makeCity(spec.color) : spec.ghost === 'r' ? M.makeRoad(spec.color, 0.6) : M.makeRobber();
+      ghost = spec.ghost === 's' || spec.ghost === 'c' ? home(spec.ghost, spec.color) : spec.ghost === 'r' ? Pc.makeRoad(spec.color, 0.6) : Pc.makeRobber();
       ghost.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.userData = {}; o.material.transparent = true; o.material.opacity = 0.62; o.material.depthWrite = false; o.castShadow = false; } });
       ghost.visible = false; group.add(ghost);
     }
@@ -332,7 +288,15 @@ export class Board3D {
       if (!this.targets || e.pointerType === 'touch' || e.buttons) { if (this.hover) this.setHover(null); return; }
       const hit = this.pick(e); this.setHover(hit ? hit.id : null);
     });
-    el.addEventListener('pointerleave', () => this.setHover(null));
+    el.addEventListener('pointerleave', () => { this.setHover(null); this.onTile?.(null); });
+    el.addEventListener('pointerdown', () => this.onTile?.(null));
+    el.addEventListener('pointermove', (e) => { if (!this.onTile || e.pointerType === 'touch') return; if (e.buttons || this.hover != null) { this.onTile(null); return; } this.onTile(this.tileAt(e), e.clientX, e.clientY); });
+  }
+
+  tileAt(e) { // the land tile under the pointer, from where its ray meets the tile tops
+    const r = this.renderer.domElement.getBoundingClientRect(); this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.mouse, this.camera); const p = this.raycaster.ray.intersectPlane(new THREE.Plane(v3(0, 1, 0), -TILE_H), v3()); if (!p) return null;
+    let best = null, bd = 0.9; HEX_COORDS.forEach((h, i) => { const c = hexCenter(h); const d = Math.hypot(c.x - p.x, c.z - p.z); if (d < bd) { bd = d; best = i; } }); return best;
   }
 
   pick(e) {
@@ -369,14 +333,14 @@ export class Board3D {
 
   // ------------------------------------------------------------ dice
   async rollDice(a, b) {
-    if (!this.dice) { this.dice = [M.makeDie(), M.makeDie()]; this.dice.forEach((d) => this.scene.add(d)); }
+    if (!this.dice) { this.dice = [Pc.makeDie(), Pc.makeDie()]; this.dice.forEach((d) => this.scene.add(d)); }
     const d = this.dice;
     // land near the lower right of the view, in front of the board
     const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(0.56, -0.62), this.camera);
     const hit = v3(); rc.ray.intersectPlane(new THREE.Plane(v3(0, 1, 0), 0), hit);
     const land = hit.length() > 11 ? hit.setLength(11) : hit;
     const out = [a, b].map((val, i) => {
-      const n = M.DICE_NORMALS[M.DICE_FACES.indexOf(val)];
+      const n = Pc.DICE_NORMALS[Pc.DICE_FACES.indexOf(val)];
       const q1 = new THREE.Quaternion().setFromUnitVectors(n, v3(0, 1, 0));
       const q2 = new THREE.Quaternion().setFromAxisAngle(v3(0, 1, 0), Math.random() * 6.28);
       return { end: land.clone().add(v3((i ? 0.55 : -0.55) + (Math.random() - 0.5) * 0.3, 0, (Math.random() - 0.5) * 0.7)), q: q2.multiply(q1) };
@@ -411,14 +375,8 @@ export class Board3D {
   }
 
   resourceCard(res, n) {
-    const cv = document.createElement('canvas'); cv.width = 160; cv.height = 224; const c = cv.getContext('2d');
-    const bg = { wood: '#3b7a3a', brick: '#b4492d', sheep: '#8cc657', wheat: '#e0b23a', ore: '#7d8696' }[res];
-    const rr = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
-    rr(4, 4, 152, 216, 18); c.fillStyle = '#f7efdb'; c.fill(); rr(14, 14, 132, 196, 12); c.fillStyle = bg; c.fill();
-    c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 3; c.stroke();
-    c.save(); c.translate(12, 16); c.scale(0.5, 0.5); T.ICON[res](c, 256); c.restore();
-    c.fillStyle = '#fff'; c.font = '700 54px Georgia,serif'; c.textAlign = 'center'; c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = 6;
-    if (n > 1) { c.strokeText(`×${n}`, 80, 190); c.fillText(`×${n}`, 80, 190); }
+    const cv = drawResourceCard(res, 200); const c = cv.getContext('2d');
+    if (n > 1) { const x = cv.width * 0.8, y = cv.height * 0.13, r = cv.width * 0.17; c.fillStyle = '#2b1d14'; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.fillStyle = '#fff6e4'; c.font = `700 ${r * 1.15}px system-ui,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(`×${n}`, x, y + 2); }
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
   }
 
@@ -447,7 +405,7 @@ export class Board3D {
     this.renderer.setSize(w, h, false); this.renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
     this.camera.aspect = w / h; this.camera.fov = w / h < 0.8 ? 46 : 36;
     // lift the board a little so the hand and action dock sit below it
-    this.camera.setViewOffset(w, h, 0, h * (w / h < 0.8 ? 0.09 : 0.04), w, h);
+    const phone = w <= 860; this.camera.setViewOffset(w, h, phone ? 0 : Math.min(w * 0.018, 30), h * (phone ? 0.09 : 0.045), w, h);
     this.camera.updateProjectionMatrix();
     if (!this._homed) { const hv = this.homeView(); this.camera.position.copy(hv.pos); this._homed = true; }
     this.camera.updateProjectionMatrix();
