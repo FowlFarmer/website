@@ -30,7 +30,7 @@ const PHONE_REVEAL_MS = 1800;
 const HINT_SCROLL_FRACTION = 0.0625;
 // Scrolled further down than this (px), a tap on him goes back up to the role card.
 const TAP_SCROLL_TOP_PX = 40;
-// Phones: the page starts taking the whole screen as the waterloo.careers card appears (its top
+// Phones: the page starts taking the whole screen as the Large Language Mob card appears (its top
 // this far down the screen: the foot of the page's usual area), and has fully once the Hack the
 // North card after it has come FULL_PAST of the screen's height further up.
 const FULL_AT = 0.85;
@@ -113,20 +113,20 @@ export default function Quests() {
       experienceStage.hover = inArchon;
       experienceStage.scale = phone ? 1 : 1 - 0.5 * Math.min(Math.max(y / height, 0), 1);
       setArchon(inArchon);
-      // Phones: from the waterloo.careers card appearing to a little past the Hack the North card
-      // (#Ross marks it; the waterloo.careers card is just before), the page grows to the whole
+      // Phones: from the Large Language Mob card appearing to a little past the Hack the North card
+      // (#Ross marks it; the Large Language Mob card is just before), the page grows to the whole
       // screen, over him, its new foot fading in with the scroll (experience.css --full-foot). The
       // box grows while that foot is still invisible, so nothing jumps.
       const ross = phone && pageRef.current.querySelector('#Ross');
-      const waterloo = ross?.previousElementSibling;
-      if (waterloo) {
-        // In scroll positions: where the waterloo.careers card's top reaches the line (not before
+      const first = ross?.previousElementSibling;
+      if (first) {
+        // In scroll positions: where the Large Language Mob card's top reaches the line (not before
         // the top: it can already peek in there), and where the Hack the North card is FULL_PAST
         // beyond it.
         const page = pageRef.current;
         const line = window.innerHeight * FULL_AT - page.getBoundingClientRect().top;
         const at = (element) => element.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop - line;
-        const from = Math.max(at(waterloo), 0);
+        const from = Math.max(at(first), 0);
         const to = at(ross) + window.innerHeight * FULL_PAST;
         const foot = Math.min(Math.max((page.scrollTop - from) / Math.max(to - from, 1), 0), 1);
         pageRef.current.style.setProperty('--full-foot', foot.toFixed(3));
