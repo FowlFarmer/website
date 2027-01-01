@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { GRADE_GLSL } from './stage.js';
 
 // The flight between the two skies (journey.js): Yosemite to Japan in a moment, skimming the cloud tops.
 // What's on screen is drawn out sideways, longer and longer, till nothing's left but streaks going by: fine
@@ -41,9 +42,9 @@ const DOWN = 0.5;
 
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
-export function createStreakBlur(renderer) {
+// `stage` (stage.js) holds the view as it was drawn; this shows it on the canvas in its place.
+export function createStreakBlur(renderer, stage) {
   const size = new THREE.Vector2();
-  let drawn = null; // the screen as it was drawn
   const buffers = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }));
   const make = (uniforms, fragmentShader) => new THREE.ShaderMaterial({
     uniforms, vertexShader, fragmentShader: STREAK_GLSL + fragmentShader, depthTest: false, depthWrite: false, toneMapped: false,
@@ -63,7 +64,7 @@ export function createStreakBlur(renderer) {
       }
       gl_FragColor = vec4(sum / ${TAPS}.0, 1.0);
     }`);
-  const finish = make({ tDrawn: { value: null }, tSmeared: { value: null }, amount: { value: 0 }, flown: { value: 0 } }, `
+  const finish = make({ ...stage.uniforms, tDrawn: { value: null }, tSmeared: { value: null }, amount: { value: 0 }, flown: { value: 0 } }, `${GRADE_GLSL}
     uniform sampler2D tDrawn, tSmeared;
     uniform float amount;
     varying vec2 vUv;
@@ -81,7 +82,7 @@ export function createStreakBlur(renderer) {
       // The odd one catches the sun.
       streaks *= 1.0 + all * 0.28 * smoothstep(0.62, 1.0, middle * 0.6 + fine * 0.4);
       vec3 sharp = texture2D(tDrawn, vUv).rgb;
-      gl_FragColor = vec4(mix(sharp, streaks, smoothstep(0.0, 0.3, amount)), 1.0);
+      gl_FragColor = vec4(graded(mix(sharp, streaks, smoothstep(0.0, 0.3, amount)), vUv), 1.0);
     }`);
   const quad = new FullScreenQuad(smear);
   const pass = (material, target) => {
@@ -91,18 +92,16 @@ export function createStreakBlur(renderer) {
   };
   const fit = () => {
     renderer.getDrawingBufferSize(size);
-    if (drawn && drawn.image.width === size.x && drawn.image.height === size.y) return;
-    drawn?.dispose();
-    drawn = new THREE.FramebufferTexture(size.x, size.y);
-    drawn.minFilter = THREE.LinearFilter;
-    drawn.magFilter = THREE.LinearFilter;
-    buffers.forEach((buffer) => buffer.setSize(Math.max(1, Math.round(size.x * ACROSS)), Math.max(1, Math.round(size.y * DOWN))));
+    buffers.forEach((buffer) => {
+      buffer.setSize(Math.max(1, Math.round(size.x * ACROSS)), Math.max(1, Math.round(size.y * DOWN)));
+      renderer.initRenderTarget(buffer);
+    });
   };
   return {
+    fit,
     // Over the whole canvas, once all else is drawn. `amount`: 0 (none) to 1 (nothing but streaks).
     render: (amount, flown) => {
-      fit();
-      renderer.copyFramebufferToTexture(drawn);
+      const drawn = stage.texture;
       let from = drawn;
       SPANS.forEach((span, i) => {
         smear.uniforms.tFrom.value = from;
@@ -117,7 +116,6 @@ export function createStreakBlur(renderer) {
       pass(finish, null);
     },
     dispose: () => {
-      drawn?.dispose();
       buffers.forEach((buffer) => buffer.dispose());
       smear.dispose();
       finish.dispose();

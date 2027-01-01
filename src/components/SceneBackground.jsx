@@ -158,7 +158,7 @@ export default function SceneBackground() {
   useEffect(() => {
     if (!staticMode) return undefined;
     const image = snapshotRef.current;
-    const stills = offFromStart.current ? preloadKitsuneStills({ mobile: window.matchMedia(MOBILE_SCENE_QUERY).matches }) : null;
+    const stills = offFromStart.current ? preloadKitsuneStills() : null;
     const release = () => (stills ? stills.then(() => releaseLoader('scene')) : releaseLoader('scene'));
     if (!image || image.complete) {
       release();
@@ -238,7 +238,7 @@ export default function SceneBackground() {
     const stopWatching = onDownloadProgress(({ done }) => {
       if (!done) return;
       stopWatching();
-      preloadKitsuneStills({ mobile: window.matchMedia(MOBILE_SCENE_QUERY).matches });
+      preloadKitsuneStills();
     });
     let settled = false;
     const settle = () => {
@@ -246,7 +246,7 @@ export default function SceneBackground() {
       settled = true;
       switchAutomatically('slow');
       // 3D off is what shows now: its 2D kitsune comes in at once, beside the rest of the 3D files.
-      preloadKitsuneStills({ mobile: window.matchMedia(MOBILE_SCENE_QUERY).matches });
+      preloadKitsuneStills();
       // Downloading on behind: the 3D switch shows how far, then comes back once it's all in.
       if (downloadProgress().done) {
         setNotice(PERFORMANCE_NOTICES.ready);

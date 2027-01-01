@@ -67,8 +67,9 @@ let loadedAt = null; // when the scene first was
 const NAV_FADE_MS = 350; // App.css .nav-fade-cover's transition
 
 // The scene's frame (`source`, just drawn) into every copy, placed where the scene's canvas is;
-// `loaded`: the scene has loaded, so its canvas has faded in (App.css), and the copies do too.
-export function drawSceneMirrors(source, loaded) {
+// `loaded`: the scene has loaded, so its canvas has faded in (App.css), and the copies do too. `warming`: behind
+// the loading screen still, where every copy's made once, seen or not, so that the first scroll doesn't have to.
+export function drawSceneMirrors(source, loaded, warming = false) {
   if (loaded) loadedAt ??= performance.now();
   if (!canvases.size) return;
   // Switched off to measure (the preview's render settings): cleared, so the scene shows through.
@@ -81,7 +82,7 @@ export function drawSceneMirrors(source, loaded) {
   // canvas at all costs a snapshot of the whole of it).
   const now = performance.now();
   if (document.documentElement.dataset.navFade !== undefined && document.body.dataset.lore !== 'open') coverShownAt = now;
-  const coverShown = now - coverShownAt < NAV_FADE_MS + 100;
+  const coverShown = warming || now - coverShownAt < NAV_FADE_MS + 100;
   const rect = source.getBoundingClientRect();
   const rowHeight = rect.height / source.height;
   canvases.forEach((cover, canvas) => {
@@ -107,7 +108,7 @@ export function drawSceneMirrors(source, loaded) {
     if (loaded && !canvas.dataset.loaded) {
       // It fades in along with the scene. A copy made later, for a page gone to since, is there at once: under it
       // is only the still backdrop, of the place being left.
-      if (now - loadedAt > 1000) canvas.style.transition = 'none';
+      if (warming || now - loadedAt > 1000) canvas.style.transition = 'none';
       canvas.dataset.loaded = 'true';
     }
     if (!rows) return;

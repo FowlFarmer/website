@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createDuskClouds } from './duskClouds.js';
 import { PHOTO_GLSL, photoTexture } from './duskPhoto.js';
-import { LOW_CLOUD_GLSL } from './lowCloud.js';
+import { LOW_CLOUD_GLSL, REACH } from './lowCloud.js';
 import { NOISE_GLSL, noiseUniform } from './noiseTile.js';
 import { PANORAMA_GLSL, TATTERS_GLSL } from './skyPanorama.js';
 
@@ -116,22 +116,27 @@ export function createDuskSky(cloudMap, { small = false } = {}) {
   mesh.frustumCulled = false;
   // After the mountain, and at the back of the depth buffer: none of it is drawn behind there.
   mesh.renderOrder = -15;
-  const corner = new THREE.Vector3();
-  const eye = new THREE.Vector3();
+  const seeClouds = () => {
+    // All the sky the mountain's own cloud can be in, whatever the view: were it only what's on the screen, a
+    // quick look round would find some missing, and it'd be drawn again in a rush, for all to see.
+    const { x, y } = clouds.low.summit;
+    const bearing = Math.atan2(x, -y);
+    clouds.see(THREE.MathUtils.radToDeg(bearing + Math.atan(REACH.west)), THREE.MathUtils.radToDeg(bearing + Math.atan(REACH.east)), 10);
+  };
   mesh.onBeforeRender = (renderer, scene, camera) => {
     uniforms.uUnproject.value.copy(camera.projectionMatrixInverse);
     uniforms.uTurn.value.copy(camera.matrixWorld);
-    // How much of the sky that takes in, with a little to spare: the clouds are worked out no further.
-    const edges = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => corner.set(x, y, 0.5).unproject(camera).sub(eye.setFromMatrixPosition(camera.matrixWorld)).normalize().clone()));
-    const bearings = edges.map((d) => THREE.MathUtils.radToDeg(Math.atan2(d.x, -d.z)));
-    // The mountain's own is no higher than this, wherever the view looks.
-    clouds.see(Math.min(...bearings) - 2, Math.max(...bearings) + 2, 10);
+    seeClouds();
   };
   return {
     mesh,
     // The low cloud is drawn over the mountain too (fujiTerrain.js), with these, and gathers round it.
     low: clouds.low,
-    prepare: clouds.prepare,
+    // Once the mountain's placed (fujiTerrain.js): its cloud's drawn only where it can be.
+    prepare: (renderer, stopped) => {
+      seeClouds();
+      return clouds.prepare(renderer, stopped);
+    },
     update: (renderer, seconds) => { uniforms.uTime.value = seconds; clouds.update(renderer, seconds); },
     dispose: clouds.dispose,
   };

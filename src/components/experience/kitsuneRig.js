@@ -69,14 +69,6 @@ function tailPoseMatrix(frame, pose) {
     .multiply(new THREE.Matrix4().makeTranslation(-frame.anchor.x, -frame.anchor.y, -frame.anchor.z));
 }
 
-// The phone layout's view (CherryBlossomScene.jsx): a crop of desktop's view at rest, `zoom` times
-// closer, centred at (x, y) (across from the centre and down from the top, in units of desktop's
-// view height). Only ever a crop, so it shows nothing desktop can't: the models are cut down to
-// what desktop sees. The 3D-off stills' phone placement (layout.json) is the same crop.
-export const PHONE_VIEW = { x: 0.4287, y: 0.6, zoom: 1.25 };
-// The widest desktop view it stays within (crop-kitsune-view.mjs's widest).
-const PHONE_VIEW_BOUNDS = 2.4;
-
 // Every tail material in use, so the light tuner (TailLightTuner.jsx) can change them live.
 const liveTailMaterials = new Set();
 export function setColorTuning(color, patch) {
@@ -105,8 +97,6 @@ export const DEFAULT_CAMERA = { position: [0.79, 1.479, 7.519], target: [-4.598,
 // How far the camera's target drops on the Yosemite shelf (metres), lifting him and the shelf into
 // the frame.
 const SHELF_DROP = 1.3;
-// How wide the shelf is on phones, of its full width.
-const PHONE_SHELF_WIDTH = 0.46;
 // Towards the sun when he's on the Yosemite shelf (metres).
 const SHELF_SUN = new THREE.Vector3(8.73, 1.5, 4.39);
 // The glow each tail throws on the shelf (yosemiteLedge.js): how strong, and which of its joints it
@@ -456,32 +446,6 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(15)) * Math.max(1, 0.78 / aspect)));
     camera.updateProjectionMatrix();
   };
-  // The phone layout's view (PHONE_VIEW), for a view of `aspect`.
-  const setPhoneView = (aspect) => {
-    setAspect(PHONE_VIEW_BOUNDS);
-    if (shelf) {
-      // The phone's band cuts off left of him: draw the shelf in about his seat, across the view, so
-      // its rounded end shows whole.
-      const across = target.clone().sub(base).setY(0).normalize().cross(camera.up);
-      const k = PHONE_SHELF_WIDTH - 1;
-      shelf.matrixAutoUpdate = false;
-      shelf.matrix.makeTranslation(seat).multiply(new THREE.Matrix4().set(
-        1 + k * across.x * across.x, 0, k * across.x * across.z, 0,
-        0, 1, 0, 0,
-        k * across.x * across.z, 0, 1 + k * across.z * across.z, 0,
-        0, 0, 0, 1,
-      )).multiply(new THREE.Matrix4().makeTranslation(-seat.x, -seat.y, -seat.z));
-      shelf.matrixWorldNeedsUpdate = true;
-    }
-    const fullHeight = 1000;
-    const fullWidth = fullHeight * PHONE_VIEW_BOUNDS;
-    let height = fullHeight / PHONE_VIEW.zoom;
-    let width = height * aspect;
-    if (width > fullWidth) { width = fullWidth; height = width / aspect; }
-    const x = THREE.MathUtils.clamp(fullWidth / 2 + PHONE_VIEW.x * fullHeight - width / 2, 0, fullWidth - width);
-    const y = THREE.MathUtils.clamp(PHONE_VIEW.y * fullHeight - height / 2, 0, fullHeight - height);
-    camera.setViewOffset(fullWidth, fullHeight, x, y, width, height);
-  };
 
   // Mouse wind: the pointer's path, projected onto a plane through the tails facing the camera,
   // leaves gusts moving at the pointer's world speed. Hover (unless `hover` is off): the nearest
@@ -649,8 +613,8 @@ export function createKitsune([figureScene, tailScene, cliffScene, ...blossomSce
   };
 
   return {
-    root, camera, base, target, seat, heldView, setPlacement, setAspect, setPhoneView, pointer, hits, setSway, turnCamera, update, lookAtHim, dispose,
-    // The tails' invisible hover shells, in tail order (for baking the stills' hover map).
+    root, camera, base, target, seat, heldView, setPlacement, setAspect, pointer, hits, setSway, turnCamera, update, lookAtHim, dispose,
+    // The tails' invisible hover shells, in tail order.
     hoverShells,
     clearHover: () => setHovered(-1),
     setHighlight,

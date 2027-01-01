@@ -89,7 +89,7 @@ if (packs('terrain')) {
       // The render's denoiser leaves it a touch soft.
       .sharpen({ sigma: 0.9, m1: 0.6, m2: 1.6 })
       .webp({ quality: 70, alphaQuality: 80, effort: 6 }).toFile(path.join(out, 'terrain.webp')),
-    picture('terrain.png', 'terrain-mobile.webp', 2560, 64),
+    picture('terrain.png', 'terrain-mobile.webp', 2968, 64),
   ]);
   await writeFile(new URL('../../src/components/scene/yosemiteBake.json', import.meta.url), `${JSON.stringify({ ...bake, crop: CROP })}\n`);
 }

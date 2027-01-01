@@ -35,7 +35,9 @@ ROCKS = [
     dict(name=CLIFF, at=(13.2, -.9, -14.2), turn=-22, size=(-1.35, 1.35, 1.35), value=1.25, share=.36, keep=8000),
 ]
 # The page's camera along its scroll (yosemiteFlight.js): off, round, over, and where he is on screen.
-STOPS = ((26.65, -12, 5.46, .50, -.54), (34, -16, 5.2, .54, -.50), (42.4, -20.6, 5., .58, -.43), (52, -25, 4.8, .62, -.38), (63, -28, 4.6, .66, -.34), (70, -31, 4.2, .68, -.30))
+STOPS = ((26.65, -12, 5.46, .50, -.54), (34, -16, 5.2, .54, -.50), (42.4, -20.6, 5., .58, -.43), (52, -25, 4.8, .62, -.38), (63, -28, 4.6, .66, -.34), (70, -32, 4.3, .67, -.38), (78, -35, 4., .69, -.43))
+# An upright phone's or tablet's, by how far off and how high it stands (the taller the screen, the higher).
+UPRIGHT = tuple((off, round_, over + up * k, 0, -.6) for off, round_, over, up in ((23, -8, 8.4, 6.), (38, -10, 9., 7.), (65, -12, 10., 8.), (72, -14, 10.4, 8.)) for k in (0, .5, 1))
 
 
 def fetch():
@@ -355,7 +357,7 @@ def bake(size=4096):
     scene, aim = made['scene'], made['aim']
 
     # What the page ever sees: from its stops, with the pointer's sway, and from a phone's.
-    eyes = [aim(off, round_ + sway, over + tip, x, y) for off, round_, over, x, y in STOPS for sway, tip in ((-3.5, 0), (0, 1.5), (3.5, 0), (0, -1.5))]
+    eyes = [aim(off, round_ + sway, over + tip, x, y) for off, round_, over, x, y in STOPS + UPRIGHT for sway, tip in ((-3.5, 0), (0, 1.5), (3.5, 0), (0, -1.5))]
     whole, faces = [], []
     first = 0
     for rock in made['rocks']:
@@ -410,6 +412,9 @@ def bake(size=4096):
     parts = [(light_copy(made['scanned'](rock['name'], 1 if rock['name'] == BOULDER else 1), item.matrix_world, rock['keep']), rock['share']) for rock, item in zip(ROCKS, made['rocks'])]
     pebble = made['scanned'](BOULDER, 3)
     parts += [(light_copy(pebble, matrix, 90), 1.) for big, matrix in made['sizes'] if big > .045 and seen(matrix.translation + Vector((0, 0, big)), Vector((0, 0, 1)))]
+
+    # (A pebble can be in sight by its top and yet have no face that is.)
+    parts = [(item, share) for item, share in parts if len(item.data.polygons)]
 
     def across(uv):
         one, two = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]

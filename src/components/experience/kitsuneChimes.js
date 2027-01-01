@@ -77,6 +77,21 @@ export function createChimes() {
   const pairRest = new Map();
   const tailRest = new Float64Array(NOTES.length);
 
+  // The recordings, decoded and cut up as the scene loads (which needs no click, unlike playing them), not on the
+  // first click, likely the one that sets off for his page.
+  let sounds = null;
+  const loadSounds = () => {
+    sounds ??= (async () => {
+      const decoder = new OfflineAudioContext(1, 1, 48000);
+      const load = (url) => fetch(url).then((response) => response.arrayBuffer()).then((data) => decoder.decodeAudioData(data));
+      const [strikesAudio, bedAudio] = await Promise.all([load(STRIKES_URL), load(BED_URL)]);
+      return { strikesAudio, bedAudio, cut: splitStrikes(strikesAudio) };
+    })();
+    return sounds;
+  };
+  // (If it fails, he's silent.)
+  if (on) loadSounds().catch(() => {});
+
   const start = () => {
     if (context) return;
     const AudioContextClass = window.AudioContext ?? window.webkitAudioContext;
@@ -90,10 +105,9 @@ export function createChimes() {
     limiter.threshold.value = -12;
     limiter.ratio.value = 8;
     master.connect(limiter).connect(context.destination);
-    const load = (url) => fetch(url).then((response) => response.arrayBuffer()).then((data) => context.decodeAudioData(data));
-    Promise.all([load(STRIKES_URL), load(BED_URL)]).then(([strikesAudio, bedAudio]) => {
+    loadSounds().then(({ strikesAudio, bedAudio, cut }) => {
       strikesBuffer = strikesAudio;
-      strikes = splitStrikes(strikesAudio);
+      strikes = cut;
       const bed = context.createBufferSource();
       bed.buffer = bedAudio;
       bed.loop = true;

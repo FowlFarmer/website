@@ -15,7 +15,7 @@ import { createYosemiteLedge } from './yosemiteLedge.js';
 // the loading screen as it goes (`progress`, the stage), hands what it built to `onBuilt` (the
 // kitsune, his glow, the chimes), then calls `onReady`, or `onFailed` if anything gave out.
 export function loadKitsuneStage({
-  renderer, scene, loader, fromDownloads, compiled, environmentLoaded, mobile,
+  renderer, stage, scene, loader, fromDownloads, compiled, environmentLoaded, mobile,
   frame, restoreViewport, disposed, progress, onHover, onBuilt, onReady, onFailed,
 }) {
   let kitsune = null;
@@ -74,9 +74,8 @@ export function loadKitsuneStage({
         scene.add(kitsune.root);
         const chimes = createChimes();
         const size = frame();
-        if (mobile) kitsune.setPhoneView(size.width / size.height);
-        else kitsune.setAspect(size.width / size.height);
-        kitsuneGlow = hologram.createGlowLayer(renderer, scene, kitsune.camera);
+        kitsune.setAspect(size.width / size.height);
+        kitsuneGlow = hologram.createGlowLayer(renderer, scene, kitsune.camera, stage);
         kitsuneGlow.setSize(size.width, size.height, tuning.glowScale);
         onBuilt({ kitsune, glow: kitsuneGlow, chimes });
         markLoad('kitsune: built');
@@ -86,7 +85,7 @@ export function loadKitsuneStage({
         kitsune.ready.then(() => setStage('kitsune shaders'));
         // After the lighting: it changes which shaders his materials compile to.
         return Promise.resolve(environmentLoaded).then(() => Promise.all([
-          compiled(renderer.compileAsync(kitsune.root, kitsune.camera, scene), 'Kitsune shaders').then(() => setStage('glow shaders')),
+          compiled(kitsuneGlow.compileFor(kitsune.root), 'Kitsune shaders').then(() => setStage('glow shaders')),
           compiled(kitsuneGlow.compile(kitsune.camera), 'Glow shaders'), kitsune.ready,
         ]));
       }))

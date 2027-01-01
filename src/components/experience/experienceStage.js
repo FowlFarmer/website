@@ -8,32 +8,11 @@
 // him through `closeLore`).
 const listeners = new Set();
 
-// Phones (and small touch tablets): the scene's phone layout, where the kitsune sits in a fixed
-// band across the bottom PHONE_KITSUNE_SHARE of the screen and the quests page scrolls above it.
-// experience.css repeats the query for the page's own layout.
+// Phones (and small touch tablets): the scene's phone layout. experience.css repeats the query for the page's own.
 export const MOBILE_SCENE_QUERY = '(max-width: 767px), (pointer: coarse) and (max-width: 1024px)';
-export const PHONE_KITSUNE_SHARE = 0.5;
-// ...drawn at this size, pinned to the bottom-right corner, with the page's cards above and beside.
-export const PHONE_KITSUNE_SCALE = 0.65;
-// ...and the tail his card is on glows this many times brighter there (kitsuneRig.js).
+// The tail his card is on glows this many times brighter there (kitsuneRig.js).
 export const PHONE_HIGHLIGHT_BOOST = 1.5;
-// A tap on him (Quests.jsx: the next role's card, or back up to it): anywhere in his view, grown
-// this far (px) out from the screen's edges, and not on the quests page's scrolling area (which
-// sits over part of it).
-const PHONE_TAP_SLOP = 40;
-export function phoneKitsuneTap(event) {
-  if (event.target.closest('.quests')) return false;
-  const { innerWidth: width, innerHeight: height } = window;
-  // On its side he has the right half of the screen; upright, his shrunk band in the corner
-  // (CherryBlossomScene.jsx kitsuneView).
-  const band = width > height
-    ? { width: width / 2, height }
-    : {
-      width: Math.min(width, height * PHONE_KITSUNE_SHARE * 1.6) * PHONE_KITSUNE_SCALE,
-      height: height * PHONE_KITSUNE_SHARE * PHONE_KITSUNE_SCALE,
-    };
-  return event.clientX >= width - band.width - PHONE_TAP_SLOP && event.clientY >= height - band.height - PHONE_TAP_SLOP;
-}
+// A tap on him: Quests.jsx, the next role's card, or back up to it.
 const tapListeners = new Set();
 export function tapKitsune() {
   tapListeners.forEach((listener) => listener());
@@ -79,6 +58,16 @@ export function setHovered(index) {
 export function onHoveredChange(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+// Irelia's photos (IreliaCollage.jsx): opened by a click on her, on the ledge to his right.
+const ireliaListeners = new Set();
+export function openIrelia() {
+  ireliaListeners.forEach((listener) => listener());
+}
+export function onIrelia(listener) {
+  ireliaListeners.add(listener);
+  return () => ireliaListeners.delete(listener);
 }
 
 // The lore popup: opened by a click on the kitsune, at the pointer; closed once the pointer moves

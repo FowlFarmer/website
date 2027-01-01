@@ -6,6 +6,12 @@ const scroller = () => document.querySelector('.page-scroller');
 
 export const pageScrollY = () => window.scrollY + (scroller()?.scrollTop ?? 0);
 
+// How far through the page it's scrolled, 0 to 1.
+export function pageScrollShare() {
+  const { scrollTop = 0, scrollHeight = 0, clientHeight = 0 } = scroller() ?? {};
+  return scrollHeight > clientHeight ? scrollTop / (scrollHeight - clientHeight) : 0;
+}
+
 export function pageScrollTo(options) {
   window.scrollTo(options);
   scroller()?.scrollTo(options);

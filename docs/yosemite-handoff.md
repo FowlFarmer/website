@@ -157,7 +157,7 @@ Then copy the new file sizes into `EXPECTED_BYTES` in `src/components/sceneFiles
 
 - `build-yosemite.py WORK grade` redoes exposure, contrast, colour and **haze** from the last render, in about a minute.
   Knobs: `EXPOSURE`, `AIR`, `develop()`.
-- High sky: `SUNSET` in `build-yosemite.py`, then its `sky` stage (about 40 s) and `optimize-yosemite.mjs WORK 64000 sky`. Its turn follows `SUN`:
+- High sky: `SUNSET` in `build-yosemite.py`, then its `sky` stage (about 40 s) and `optimize-yosemite.mjs WORK 71000 sky`. Its turn follows `SUN`:
   don't pick a prettier side of the capture, or its light stops agreeing with the rock.
 - Low clouds, live in `yosemiteClouds.js`: `SUN` and `LIT`, `WIND`, `START` (the moment it opens on), `LENS`,
   `KINDS` (count, shape, density: the owner's own, set with the `clouds` sliders that the page shows anywhere but the live site), `weather()` for where the banks are, `banks()` for their shape. Judge several moments, not one: `sky-snap.mjs OUT.png SECONDS`.
@@ -276,3 +276,10 @@ Downloads for this scene: about 4.7 MB on desktop, 2.0 MB on a phone (the plan's
 The ledge is 2.9 MB of it.
 
 Known and unfixed: on phones the quest card covers most of Half Dome.
+
+## Phones
+
+The same camera as desktop's (`yosemiteFlight.js`), with stops of its own while the phone is upright (`UPRIGHT`): how high it
+stands is worked out from the screen's shape, so the view stays level and never looks under the mountains' picture. On its
+side a phone takes desktop's. The ledge's bake keeps only what those cameras see, so a new stop goes in `STOPS` or `UPRIGHT`
+in `build-ledge.py` too, and then it's baked again. With 3D off, phones still show the old stills.

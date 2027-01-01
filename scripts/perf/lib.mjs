@@ -50,7 +50,7 @@ export async function openPage(browser, { device = 'desktop', threeD = true, cle
       localStorage.setItem('scene-low-performance', threeD ? 'false' : 'true');
       localStorage.setItem('site-sound', 'off');
       // A cap remembered from an earlier slow run (CherryBlossomScene.jsx's frame judging).
-      if (clearFrameCap) localStorage.removeItem('scene-frame-cap');
+      if (clearFrameCap) localStorage.removeItem('scene-frame-cap-2');
     } catch { /* No storage: the site's defaults. */ }
     // Every animation frame's start, and every Long Animation Frame (over 50 ms) with the scripts
     // behind it: recorded here rather than read from the site's own frame meter, which production
