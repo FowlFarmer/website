@@ -1,5 +1,6 @@
 import React from 'react';
 
+import LargeLanguageMobCard from './cards/largeLanguageMob.jsx';
 import WaterlooRouletteCard from './cards/waterlooRoulette.jsx';
 import ROSS from './cards/ross.jsx';
 import LabCard from './cards/lab.jsx';
@@ -54,6 +55,7 @@ export default function Gallery() {
         /> */}
 
       {/* <Test /> */}
+      <LargeLanguageMobCard/>
       <WaterlooRouletteCard/>
       <div id="Ross"/>
       <ROSS />

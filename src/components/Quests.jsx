@@ -30,9 +30,9 @@ const PHONE_REVEAL_MS = 1800;
 const HINT_SCROLL_FRACTION = 0.0625;
 // Scrolled further down than this (px), a tap on him goes back up to the role card.
 const TAP_SCROLL_TOP_PX = 40;
-// Phones: the page starts taking the whole screen as the waterloo.careers card appears (its top
-// this far down the screen: the foot of the page's usual area), and has fully once the Hack the
-// North card after it has come FULL_PAST of the screen's height further up.
+// Phones: the page starts taking the whole screen as the first World Quest card appears (its top
+// this far down the screen: the foot of the page's usual area), and has fully once the card after
+// it has come FULL_PAST of the screen's height further up.
 const FULL_AT = 0.85;
 const FULL_PAST = 0.33;
 
@@ -113,21 +113,20 @@ export default function Quests() {
       experienceStage.hover = inArchon;
       experienceStage.scale = phone ? 1 : 1 - 0.5 * Math.min(Math.max(y / height, 0), 1);
       setArchon(inArchon);
-      // Phones: from the waterloo.careers card appearing to a little past the Hack the North card
-      // (#Ross marks it; the waterloo.careers card is just before), the page grows to the whole
-      // screen, over him, its new foot fading in with the scroll (experience.css --full-foot). The
-      // box grows while that foot is still invisible, so nothing jumps.
-      const ross = phone && pageRef.current.querySelector('#Ross');
-      const waterloo = ross?.previousElementSibling;
-      if (waterloo) {
-        // In scroll positions: where the waterloo.careers card's top reaches the line (not before
-        // the top: it can already peek in there), and where the Hack the North card is FULL_PAST
-        // beyond it.
+      // Phones: from the first World Quest card appearing to a little past the one after it, the
+      // page grows to the whole screen, over him, its new foot fading in with the scroll
+      // (experience.css --full-foot). The box grows while that foot is still invisible, so nothing
+      // jumps.
+      const first = phone && pageRef.current.querySelector('.gallery-page > .glass-effect');
+      const second = first?.nextElementSibling;
+      if (second) {
+        // In scroll positions: where the first card's top reaches the line (not before the top: it
+        // can already peek in there), and where the second is FULL_PAST beyond it.
         const page = pageRef.current;
         const line = window.innerHeight * FULL_AT - page.getBoundingClientRect().top;
         const at = (element) => element.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop - line;
-        const from = Math.max(at(waterloo), 0);
-        const to = at(ross) + window.innerHeight * FULL_PAST;
+        const from = Math.max(at(first), 0);
+        const to = at(second) + window.innerHeight * FULL_PAST;
         const foot = Math.min(Math.max((page.scrollTop - from) / Math.max(to - from, 1), 0), 1);
         pageRef.current.style.setProperty('--full-foot', foot.toFixed(3));
         // Set straight on the element (the "tap →" hint hides off it too, experience.css): a
