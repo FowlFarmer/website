@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import usePageScrollFade from './usePageScrollFade.js';
 import { onPageScroll, pageScrollY } from './pageScroll.js';
 import DBHCard from './cards/dbh.jsx';
 import { Link, useNavigate } from 'react-router-dom';
@@ -19,7 +18,6 @@ function homePanelsAreVisible() {
 }
 
 export default function Self() {
-    const first_blob_opacity = usePageScrollFade(-1, 300);
     const [homePanelOpacity, setHomePanelOpacity] = useState(homePanelsAreVisible);
     const navigate = useNavigate();
     // The name flies up into the menu bar (as on scrolling) while the quests open.
@@ -39,7 +37,7 @@ export default function Self() {
     return (
         <div className="self blossom-home" style={{justifyContent: "center", display: "flex", flexDirection: "column", alignItems: "center", "--home-panel-opacity": homePanelOpacity}}>
             <div id="Begin" />
-            <div className="mainBlob glass-effect" style={{ width: "60%", padding: "20px", marginTop: "100px", ...first_blob_opacity }}>
+            <div className="mainBlob glass-effect" style={{ width: "60%", padding: "20px", marginTop: "100px" }}>
                 <div style={{ justifyContent: "center", display: "flex", flexDirection: "column", alignItems: "center" }}>
                     <CalligraphyName />
                     <span>Hi, I'm Theodore.</span>
