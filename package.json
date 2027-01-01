@@ -25,6 +25,7 @@
     "@vercel/analytics": "^1.5.0",
     "framer-motion": "^12.23.12",
     "matter-js": "^0.20.0",
+    "mongodb": "^6.22.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-github-calendar": "^4.5.9",

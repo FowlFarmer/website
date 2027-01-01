@@ -110,7 +110,8 @@ export function createGame(names, colors) {
 
 function log(s, text) { s.log.push(text); if (s.log.length > 300) s.log.shift(); }
 const P = (s, p = s.cur) => s.players[p];
-export const total = (p) => RES.reduce((a, r) => a + p.res[r], 0);
+// Online, other players' hands arrive as a count only.
+export const total = (p) => p.count ?? RES.reduce((a, r) => a + p.res[r], 0);
 export const canAfford = (p, cost) => RES.every((r) => p.res[r] >= (cost[r] || 0));
 const pay = (s, p, cost) => RES.forEach((r) => { P(s, p).res[r] -= cost[r] || 0; s.bank[r] += cost[r] || 0; });
 
@@ -278,14 +279,15 @@ export function roll(s, forced) {
 }
 
 export function discard(s, p, cards) {
-  if (s.phase !== 'discard' || !s.pending.discard.length || s.pending.discard[0].p !== p) return { ok: false, err: 'Not your discard.' };
-  const need = s.pending.discard[0].n;
+  const at = s.phase === 'discard' ? s.pending.discard.findIndex((d) => d.p === p) : -1; // in any order
+  if (at < 0) return { ok: false, err: 'Not your discard.' };
+  const need = s.pending.discard[at].n;
   const sum = RES.reduce((a, r) => a + (cards[r] || 0), 0);
   if (sum !== need) return { ok: false, err: `Discard exactly ${need}.` };
   if (!RES.every((r) => (cards[r] || 0) <= P(s, p).res[r])) return { ok: false, err: 'You do not hold those cards.' };
   RES.forEach((r) => { P(s, p).res[r] -= cards[r] || 0; s.bank[r] += cards[r] || 0; });
   log(s, `${P(s, p).name} discards ${need}.`);
-  s.pending.discard.shift();
+  s.pending.discard.splice(at, 1);
   if (!s.pending.discard.length) { s.phase = 'robber'; s.pending = {}; }
   return { ok: true };
 }

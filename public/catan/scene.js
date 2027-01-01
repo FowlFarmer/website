@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { VERTS, EDGES, HEX_COORDS, hexCenter, RES } from './rules.js';
+import { VERTS, EDGES, HEX_COORDS, hexCenter, RES } from './rules.mjs';
 import * as T from './textures.js';
 import * as M from './models.js';
 import * as A from './assets/terrain.js';
