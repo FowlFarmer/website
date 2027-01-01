@@ -6,6 +6,9 @@ export const COST = {
   city: { wheat: 2, ore: 3 },
   dev: { sheep: 1, wheat: 1, ore: 1 },
 };
+// Names shown to players. Keys are internal and stay as they are.
+export const LABEL = { wood: 'timber', brick: 'clay', sheep: 'fleece', wheat: 'barley', ore: 'iron' };
+const need = (c) => RES.filter((r) => c[r]).map((r) => `${c[r]} ${LABEL[r]}`).join(', ');
 export const LIMITS = { s: 5, c: 4, r: 15 };
 export const WIN_VP = 10;
 const SQ3 = Math.sqrt(3);
@@ -101,7 +104,7 @@ export function createGame(names, colors) {
     pending: {}, winner: null, log: [], stats: { rolls: Array(13).fill(0) },
   };
   s.cur = s.order[0];
-  log(s, `${s.players[s.cur].name} places the first settlement.`);
+  log(s, `${s.players[s.cur].name} places the first hamlet.`);
   return s;
 }
 
@@ -189,8 +192,8 @@ function updateAwards(s) {
     else if (top.length === 1) owner = top[0];
   }
   if (owner !== s.longest.p) {
-    if (owner != null) log(s, `${P(s, owner).name} takes Longest Road (${max}).`);
-    else if (s.longest.p != null) log(s, 'Longest Road is no longer held.');
+    if (owner != null) log(s, `${P(s, owner).name} claims Longest Causeway (${max}).`);
+    else if (s.longest.p != null) log(s, 'Nobody holds Longest Causeway now.');
   }
   s.longest = { p: owner, len: owner == null ? 0 : max };
   s.lens = lens;
@@ -207,28 +210,28 @@ function finish(s) {
 // ---------------------------------------------------------------- setup actions
 export function setupSettlement(s, v) {
   if (s.phase !== 'setup-settlement') return { ok: false, err: 'Not the time.' };
-  if (!legalSettlements(s, s.cur, true).includes(v)) return { ok: false, err: 'Too close to another settlement.' };
+  if (!legalSettlements(s, s.cur, true).includes(v)) return { ok: false, err: 'Too close to another hamlet.' };
   s.build[v] = { p: s.cur, t: 's' }; P(s).left.s--; s.lastSettle = v; s.phase = 'setup-road';
   const gains = [];
   if (s.step >= s.n) {
     VERTS[v].hexes.forEach((h) => { const r = s.hexes[h].res; if (r !== 'desert' && s.bank[r] > 0) { P(s).res[r]++; s.bank[r]--; gains.push({ hex: h, res: r, n: 1 }); } });
   }
-  log(s, `${P(s).name} places a settlement.`);
+  log(s, `${P(s).name} places a hamlet.`);
   finish(s);
   return { ok: true, gains };
 }
 
 export function setupRoad(s, e) {
   if (s.phase !== 'setup-road') return { ok: false, err: 'Not the time.' };
-  if (!legalRoads(s, s.cur, s.lastSettle).includes(e)) return { ok: false, err: 'Build next to the settlement you just placed.' };
+  if (!legalRoads(s, s.cur, s.lastSettle).includes(e)) return { ok: false, err: 'Build next to the hamlet you just placed.' };
   s.roads[e] = s.cur; P(s).left.r--; s.lastSettle = null;
-  log(s, `${P(s).name} lays a road.`);
+  log(s, `${P(s).name} lays a causeway.`);
   s.step++;
   finish(s);
   if (s.step >= s.order.length) {
     s.cur = 0; s.phase = 'roll'; s.turnNo = 1;
     log(s, `The island is settled. ${P(s).name} rolls first.`);
-  } else { s.cur = s.order[s.step]; s.phase = 'setup-settlement'; log(s, `${P(s).name} places a settlement.`); }
+  } else { s.cur = s.order[s.step]; s.phase = 'setup-settlement'; log(s, `${P(s).name} places a hamlet.`); }
   return { ok: true };
 }
 
@@ -268,7 +271,7 @@ export function roll(s, forced) {
   });
   const gains = [];
   by.forEach((x, p) => RES.forEach((r) => { if (x[r] > 0) { P(s, p).res[r] += x[r]; s.bank[r] -= x[r]; gains.push({ p, res: r, n: x[r] }); } }));
-  gains.forEach((g) => log(s, `${P(s, g.p).name} collects ${g.n} ${g.res}.`));
+  gains.forEach((g) => log(s, `${P(s, g.p).name} collects ${g.n} ${LABEL[g.res]}.`));
   if (!gains.length) log(s, 'Nobody collects anything.');
   s.phase = 'main';
   return { ok: true, a, b, sum, gains, raw, short };
@@ -295,10 +298,10 @@ export function victimsAt(s, hex) {
 
 export function moveRobber(s, hex) {
   if (s.phase !== 'robber') return { ok: false, err: 'Not the time.' };
-  if (hex === s.robber) return { ok: false, err: 'The robber must move to a new tile.' };
+  if (hex === s.robber) return { ok: false, err: 'The Hollow must move to a new tile.' };
   s.robber = hex;
   const victims = victimsAt(s, hex);
-  log(s, `${P(s).name} moves the robber.`);
+  log(s, `${P(s).name} moves the Hollow.`);
   if (victims.length) { s.phase = 'steal'; s.pending = { victims }; } else { s.phase = s.back; s.pending = {}; }
   return { ok: true, victims };
 }
@@ -318,11 +321,11 @@ const needMain = (s) => (s.phase === 'main' ? null : { ok: false, err: s.phase =
 
 export function buildRoad(s, e, free) {
   const bad = free ? (s.phase === 'roadbuilding' ? null : { ok: false, err: 'Not the time.' }) : needMain(s); if (bad) return bad;
-  if (!free && !canAfford(P(s), COST.road)) return { ok: false, err: 'You need 1 brick and 1 wood.' };
-  if (!legalRoads(s, s.cur).includes(e)) return { ok: false, err: 'Roads must connect to your network.' };
+  if (!free && !canAfford(P(s), COST.road)) return { ok: false, err: `You need ${need(COST.road)}.` };
+  if (!legalRoads(s, s.cur).includes(e)) return { ok: false, err: 'Causeways must connect to your own.' };
   if (!free) pay(s, s.cur, COST.road);
   s.roads[e] = s.cur; P(s).left.r--;
-  log(s, `${P(s).name} builds a road.`);
+  log(s, `${P(s).name} lays a causeway.`);
   finish(s);
   if (free) {
     s.pending.roads--;
@@ -333,35 +336,35 @@ export function buildRoad(s, e, free) {
 
 export function buildSettlement(s, v) {
   const bad = needMain(s); if (bad) return bad;
-  if (!canAfford(P(s), COST.settlement)) return { ok: false, err: 'You need wood, brick, sheep and wheat.' };
-  if (P(s).left.s <= 0) return { ok: false, err: 'No settlements left.' };
-  if (!legalSettlements(s, s.cur, false).includes(v)) return { ok: false, err: 'Needs your road, and two edges clear of others.' };
+  if (!canAfford(P(s), COST.settlement)) return { ok: false, err: `You need ${need(COST.settlement)}.` };
+  if (P(s).left.s <= 0) return { ok: false, err: 'You have no hamlets left to place.' };
+  if (!legalSettlements(s, s.cur, false).includes(v)) return { ok: false, err: 'It must touch your causeway, two edges clear of other homes.' };
   pay(s, s.cur, COST.settlement);
   s.build[v] = { p: s.cur, t: 's' }; P(s).left.s--;
-  log(s, `${P(s).name} founds a settlement.`);
+  log(s, `${P(s).name} founds a hamlet.`);
   finish(s);
   return { ok: true };
 }
 
 export function buildCity(s, v) {
   const bad = needMain(s); if (bad) return bad;
-  if (!canAfford(P(s), COST.city)) return { ok: false, err: 'You need 2 wheat and 3 ore.' };
-  if (!legalCities(s, s.cur).includes(v)) return { ok: false, err: 'Upgrade one of your settlements.' };
+  if (!canAfford(P(s), COST.city)) return { ok: false, err: `You need ${need(COST.city)}.` };
+  if (!legalCities(s, s.cur).includes(v)) return { ok: false, err: 'Pick one of your hamlets.' };
   pay(s, s.cur, COST.city);
   s.build[v] = { p: s.cur, t: 'c' }; P(s).left.c--; P(s).left.s++;
-  log(s, `${P(s).name} upgrades to a city.`);
+  log(s, `${P(s).name} raises a town.`);
   finish(s);
   return { ok: true };
 }
 
 export function buyDev(s) {
   const bad = needMain(s); if (bad) return bad;
-  if (!s.deck.length) return { ok: false, err: 'The development deck is empty.' };
-  if (!canAfford(P(s), COST.dev)) return { ok: false, err: 'You need sheep, wheat and ore.' };
+  if (!s.deck.length) return { ok: false, err: 'The fortune deck is empty.' };
+  if (!canAfford(P(s), COST.dev)) return { ok: false, err: `You need ${need(COST.dev)}.` };
   pay(s, s.cur, COST.dev);
   const t = s.deck.pop();
   P(s).dev.push({ t, turn: s.turnNo, played: false });
-  log(s, `${P(s).name} buys a development card.`);
+  log(s, `${P(s).name} buys a fortune card.`);
   finish(s);
   return { ok: true, card: t };
 }
@@ -375,15 +378,15 @@ export function canPlay(s, t) {
 const consume = (s, t) => { P(s).dev.find((d) => d.t === t && !d.played && d.turn < s.turnNo).played = true; s.devPlayed = true; };
 
 export function playKnight(s) {
-  if (!canPlay(s, 'knight')) return { ok: false, err: 'No knight you can play now.' };
+  if (!canPlay(s, 'knight')) return { ok: false, err: 'No Warden you can play now.' };
   consume(s, 'knight'); P(s).knights++;
   s.back = s.phase; // return to roll or main
   s.phase = 'robber'; s.pending = {};
   if (P(s).knights >= 3 && (s.army.p == null || P(s).knights > s.army.n)) {
-    if (s.army.p !== s.cur) log(s, `${P(s).name} takes Largest Army.`);
+    if (s.army.p !== s.cur) log(s, `${P(s).name} claims the Great Watch.`);
     s.army = { p: s.cur, n: P(s).knights };
   }
-  log(s, `${P(s).name} plays a knight.`);
+  log(s, `${P(s).name} calls a Warden.`);
   finish(s);
   return { ok: true };
 }
@@ -393,7 +396,7 @@ export function playRoadBuilding(s) {
   const n = Math.min(2, P(s).left.r);
   if (!n || !legalRoads(s, s.cur).length) return { ok: false, err: 'You have nowhere to build.' };
   consume(s, 'road'); s.back = s.phase; s.phase = 'roadbuilding'; s.pending = { roads: n };
-  log(s, `${P(s).name} plays Road Building.`);
+  log(s, `${P(s).name} plays Causeway Crew.`);
   return { ok: true };
 }
 
@@ -403,7 +406,7 @@ export function playYOP(s, a, b) {
   if (!RES.every((r) => s.bank[r] >= want[r])) return { ok: false, err: 'The bank is out of that resource.' };
   consume(s, 'yop');
   RES.forEach((r) => { P(s).res[r] += want[r]; s.bank[r] -= want[r]; });
-  log(s, `${P(s).name} takes ${a} and ${b} from the bank.`);
+  log(s, `${P(s).name} plays Good Harvest: ${LABEL[a]} and ${LABEL[b]}.`);
   return { ok: true, want };
 }
 
@@ -412,7 +415,7 @@ export function playMono(s, r) {
   consume(s, 'mono');
   let got = 0;
   s.players.forEach((pl, i) => { if (i !== s.cur) { got += pl.res[r]; P(s).res[r] += pl.res[r]; pl.res[r] = 0; } });
-  log(s, `${P(s).name} plays Monopoly on ${r} and takes ${got}.`);
+  log(s, `${P(s).name} plays Levy and takes ${got} ${LABEL[r]}.`);
   return { ok: true, got };
 }
 
@@ -421,10 +424,10 @@ export function bankTrade(s, give, get) {
   const bad = needMain(s); if (bad) return bad;
   if (give === get) return { ok: false, err: 'Pick two different resources.' };
   const ratio = tradeRatios(s, s.cur)[give];
-  if (P(s).res[give] < ratio) return { ok: false, err: `You need ${ratio} ${give}.` };
+  if (P(s).res[give] < ratio) return { ok: false, err: `You need ${ratio} ${LABEL[give]}.` };
   if (s.bank[get] < 1) return { ok: false, err: 'The bank has none left.' };
   P(s).res[give] -= ratio; s.bank[give] += ratio; P(s).res[get]++; s.bank[get]--;
-  log(s, `${P(s).name} trades ${ratio} ${give} for 1 ${get}.`);
+  log(s, `${P(s).name} trades ${ratio} ${LABEL[give]} for 1 ${LABEL[get]}.`);
   return { ok: true, ratio };
 }
 
@@ -444,4 +447,26 @@ export function endTurn(s) {
   s.cur = (s.cur + 1) % s.n; s.phase = 'roll'; s.dice = null; s.devPlayed = false; s.turnNo++;
   log(s, `${P(s).name}'s turn.`);
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- the guide: what can this hand do?
+// For each thing you can make: what's missing, how many places it could go, and, when bank trades
+// alone would cover the gap, those trades in order.
+export function guide(s, p = s.cur) {
+  const hand = P(s, p).res, ratios = tradeRatios(s, p);
+  const spots = { road: () => legalRoads(s, p).length, settlement: () => legalSettlements(s, p, false).length, city: () => legalCities(s, p).length, dev: () => s.deck.length };
+  const out = {};
+  for (const kind of Object.keys(COST)) {
+    const cost = COST[kind], missing = {}, spare = {}, stock = { ...s.bank }; let short = 0;
+    RES.forEach((r) => { const d = (cost[r] || 0) - hand[r]; if (d > 0) { missing[r] = d; short += d; } spare[r] = Math.max(0, -d); });
+    let trades = [];
+    for (const r of Object.keys(missing)) for (let i = 0; i < missing[r] && trades; i++) {
+      const give = RES.filter((x) => spare[x] >= ratios[x]).sort((a, b) => ratios[a] - ratios[b] || spare[b] - spare[a])[0];
+      if (!give || stock[r] < 1) { trades = null; break; }
+      spare[give] -= ratios[give]; stock[r]--; trades.push({ give, get: r, ratio: ratios[give] });
+    }
+    out[kind] = { missing, short, spots: spots[kind](), trades: short ? trades : [] };
+  }
+  out.swaps = RES.filter((r) => hand[r] >= ratios[r]).map((r) => ({ give: r, ratio: ratios[r] }));
+  return out;
 }

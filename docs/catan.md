@@ -1,7 +1,7 @@
-# /catan
+# /catan: Tidewrought
 
-A hot-seat (one device, 2 to 4 players) Catan-style board game on a simulated 3D table. It is a
-static page, served straight from `public/catan/` at **tzhu.dev/catan**. It isn't linked anywhere and
+A hot-seat (one device, 2 to 4 players) hex settlement game on a simulated 3D table, with its own
+name, world, pieces, cards and artwork. It is a static page, served straight from `public/catan/` at **tzhu.dev/catan**. It isn't linked anywhere and
 is marked `noindex`.
 
 It has no build step and no server: everything runs in the browser, and the saved game lives in
@@ -14,8 +14,12 @@ It has no build step and no server: everything runs in the browser, and the save
 | `index.html` | Page shell, the import map, and all the interface styling. |
 | `rules.js` | The whole rulebook as pure functions over a JSON state. No rendering. |
 | `scene.js` | The 3D table (three.js): board, pieces, dice, camera, picking, effects. |
-| `models.js` | Mesh builders: terrain dressing, plastic pieces, robber, dice, harbours. |
-| `textures.js` | Every texture, drawn procedurally on canvases (no image files). |
+| `models.js`, `textures.js` | Tile blanks and a few small shared textures. |
+| `assets/terrain.js` | The six terrains: painted tile tops and the miniatures on them. |
+| `assets/pieces.js` | Hamlet, town, causeway, the Hollow, number tokens, dice. |
+| `assets/setting.js` | Table, sea tray, harbours, jetties, card piles. |
+| `assets/cards.js` | Every card face, the resource chips and the interface icons. |
+| `assets/core.js` | Shared toolkit: geometry merging, seeded noise, canvas textures. |
 | `main.js` | Game flow and interface: phases, modals, trades, the hot-seat curtain. |
 | `sfx.js` | Sound effects, synthesised with WebAudio (no audio files). |
 | `vendor/` | three.js and four of its addons, copied from `node_modules/three` so the page is self-contained. |
@@ -23,16 +27,32 @@ It has no build step and no server: everything runs in the browser, and the save
 Module URLs are absolute (`/catan/...`), because Vercel serves the page at `/catan` (no trailing
 slash), where relative imports would resolve against `/`.
 
+## Names
+
+The code keeps short internal keys; players see the names on the right.
+
+| Key | In the game |
+| --- | --- |
+| wood, brick, sheep, wheat, ore | Timber, Clay, Fleece, Barley, Iron |
+| settlement, city, road | Hamlet, Town, Causeway |
+| robber | The Hollow |
+| dev cards: knight, road, yop, mono, vp | Warden, Causeway Crew, Good Harvest, Levy, Landmark |
+| longest, army | Longest Causeway, Great Watch |
+
 ## Rules implemented
 
-Base game: 19 randomly laid hexes, shuffled number tokens (6 and 8 never touch), 9 harbours,
-snake-order setup (the second settlement pays out), the distance rule, roads connected to your own
-network, cities, the bank's limits (a resource the bank can't cover pays nobody unless only one player
-is owed it), rolling a 7 (discard half of more than 7, move the robber, steal), 4:1 / 3:1 / 2:1
-trades, player-to-player trades, and the development deck (14 knights, 5 victory points, 2 each of
-Road Building, Year of Plenty, Monopoly; one per turn, never the turn it was bought). Longest Road
-(5+, broken by an opponent's settlement, ties keep the holder) and Largest Army (3+). First to 10
-points wins; victory-point cards count in secret.
+19 randomly laid tiles, shuffled number tokens (6 and 8 never touch), 9 harbours, snake-order setup
+(the second hamlet pays out), two edges between homes, causeways connected to your own network, the
+bank's limits, rolling a 7 (discard half of more than 7, move the Hollow, take a card), 4:1 / 3:1 / 2:1
+trades, player trades, and a 25-card fortune deck (one played per turn, never the turn it was bought).
+First to 10 points wins; Landmarks count in secret.
+
+## Guide cards
+
+`guide()` in `rules.js` works out, for each thing a player can make, what is missing, how many legal
+spots there are, and whether bank trades alone would cover the gap. The cards on the right show it:
+cream means ready, gold offers the trade, dark says what is needed. Pointing at a resource card lights
+up everything it can go into.
 
 ## Hot-seat privacy
 
