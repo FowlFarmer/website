@@ -30,6 +30,7 @@ const M4 = (x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0)
 const tint = (hexCol, r, amt = 0.12) => { const c = new THREE.Color(hexCol); c.offsetHSL((r() - 0.5) * amt * 0.4, (r() - 0.5) * amt, (r() - 0.5) * amt); return c; };
 
 export const decoMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.82, metalness: 0 });
+decoMaterial.userData.keep = true; // shared across games: never disposed
 
 // Scatter points inside the hex, clear of the centre (the number token) and of each other.
 function scatter(r, n, { inner = 0.36, outer = 0.78, gap = 0.2, tries = 300 } = {}) {
@@ -135,7 +136,7 @@ export function tileGeometry(R = HEX_R * 0.985, depth = TILE_H) {
 // ---------------------------------------------------------------- plastic pieces
 const plastic = new Map();
 export function plasticMat(color) {
-  if (!plastic.has(color)) plastic.set(color, new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0, clearcoat: 0.45, clearcoatRoughness: 0.3, envMapIntensity: 0.45 }));
+  if (!plastic.has(color)) plastic.set(color, Object.assign(new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0, clearcoat: 0.45, clearcoatRoughness: 0.3, envMapIntensity: 0.45 }), { userData: { keep: true } }));
   return plastic.get(color);
 }
 

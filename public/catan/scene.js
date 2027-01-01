@@ -74,9 +74,17 @@ export class Board3D {
   }
 
   // ------------------------------------------------------------ board
+  clearWorld() {
+    const dispose = (o) => {
+      if (o.geometry) o.geometry.dispose();
+      [].concat(o.material || []).forEach((m) => { if (m.userData && m.userData.keep) return; ['map', 'bumpMap'].forEach((k) => m[k] && m[k].dispose()); m.dispose(); });
+    };
+    while (this.world.children.length) { const c = this.world.children[0]; c.traverse(dispose); this.world.remove(c); }
+  }
+
   setGame(state) {
     this.state = state;
-    while (this.world.children.length) this.world.remove(this.world.children[0]);
+    this.clearWorld();
     this.pieces.clear(); this.tokens = []; this.hexGroups = [];
     // sea frame
     const RF = 6.0; const sh = new THREE.Shape();
@@ -254,7 +262,13 @@ export class Board3D {
 
   // ------------------------------------------------------------ targets (what you can click)
   clearTargets() {
-    if (this.targets) { this.scene.remove(this.targets.group); }
+    if (this.targets) {
+      this.targets.group.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        [].concat(o.material || []).forEach((m) => { if (!(m.userData && m.userData.keep)) m.dispose(); });
+      });
+      this.scene.remove(this.targets.group);
+    }
     this.targets = null; this.hover = null; this.el.style.cursor = '';
   }
 
@@ -264,23 +278,30 @@ export class Board3D {
     const group = new THREE.Group(); const items = [];
     const col = new THREE.Color(spec.color ?? 0xffe9a8);
     const addMat = (o = 0.85) => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide });
+    const G = {
+      ring: new THREE.RingGeometry(0.13, 0.2, 36).rotateX(-Math.PI / 2), under: new THREE.RingGeometry(0.2, 0.245, 36).rotateX(-Math.PI / 2), vhit: new THREE.SphereGeometry(0.3, 10, 8),
+      bar: new THREE.PlaneGeometry(0.64, 0.19).rotateX(-Math.PI / 2), ehit: new THREE.BoxGeometry(0.66, 0.25, 0.3),
+      hex: new THREE.ShapeGeometry(M.hexShape(0.93)).rotateX(Math.PI / 2), hhit: new THREE.CylinderGeometry(0.8, 0.8, 0.5, 6).rotateY(Math.PI / 6),
+      line: new THREE.BufferGeometry().setFromPoints(M.hexShape(0.93).getPoints().map((q) => v3(q.x, 0, q.y))),
+    };
+    const invisible = new THREE.MeshBasicMaterial({ visible: false }); const shade = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false });
     spec.ids.forEach((id) => {
       let mark, hit, pos, rot = 0;
       if (spec.kind === 'vertex') {
         const v = VERTS[id]; pos = v3(v.x, TILE_H + 0.02, v.z);
-        mark = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.2, 36).rotateX(-Math.PI / 2), addMat());
-        const under = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.245, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false })); under.position.y = -0.002; mark.add(under);
-        hit = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), new THREE.MeshBasicMaterial({ visible: false }));
+        mark = new THREE.Mesh(G.ring, addMat());
+        const under = new THREE.Mesh(G.under, shade); under.position.y = -0.002; mark.add(under);
+        hit = new THREE.Mesh(G.vhit, invisible);
       } else if (spec.kind === 'edge') {
         const e = EDGES[id]; pos = v3(e.x, TILE_H + 0.02, e.z); rot = -e.ang;
-        mark = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.19).rotateX(-Math.PI / 2), addMat(0.7));
-        hit = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.25, 0.3), new THREE.MeshBasicMaterial({ visible: false }));
+        mark = new THREE.Mesh(G.bar, addMat(0.7));
+        hit = new THREE.Mesh(G.ehit, invisible);
       } else {
         const p = this.hexPos(id); pos = v3(p.x, TILE_H + 0.03, p.z);
-        const sh = M.hexShape(0.93); mark = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(Math.PI / 2), addMat(0.0));
-        const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(sh.getPoints().map((q) => v3(q.x, 0, q.y))), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.9 }));
+        mark = new THREE.Mesh(G.hex, addMat(0.0));
+        const ring = new THREE.LineLoop(G.line, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.9 }));
         mark.add(ring); mark.userData.ring = ring;
-        hit = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.5, 6).rotateY(Math.PI / 6), new THREE.MeshBasicMaterial({ visible: false }));
+        hit = new THREE.Mesh(G.hhit, invisible);
       }
       const holder = new THREE.Group(); holder.position.copy(pos); holder.rotation.y = rot; holder.add(mark); hit.userData.id = id; holder.add(hit);
       group.add(holder); items.push({ id, holder, mark, hit, phase: Math.random() * 6 });
@@ -288,7 +309,7 @@ export class Board3D {
     let ghost = null;
     if (spec.ghost) {
       ghost = spec.ghost === 's' ? M.makeSettlement(spec.color) : spec.ghost === 'c' ? M.makeCity(spec.color) : spec.ghost === 'r' ? M.makeRoad(spec.color, 0.6) : M.makeRobber();
-      ghost.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.62; o.material.depthWrite = false; o.castShadow = false; } });
+      ghost.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.userData = {}; o.material.transparent = true; o.material.opacity = 0.62; o.material.depthWrite = false; o.castShadow = false; } });
       ghost.visible = false; group.add(ghost);
     }
     this.scene.add(group);
